@@ -1,0 +1,580 @@
+/* Timeline for Claude (unofficial) 0.6.0
+ * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
+ * One strictly chronological list of every thread, whatever project or section it lives in.
+ * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
+ * Toggle with the "Timeline" tab on the right edge or Alt+T.
+ */
+(() => {
+  'use strict';
+  if (window.__claudeTimeline) return;
+  window.__claudeTimeline = true;
+
+  const VERSION = '0.6.0';
+  const LS_KEY = 'claudeTimeline.v2';
+  const MAX_ITEMS = 500;
+  const DAY = 864e5;
+  const STALE_AFTER = 14 * DAY;
+  const DOCK_W = 430;
+
+  const items = new Map();      // id -> { id, title, t, kind, href, project, projectId, s, note }
+  const projects = new Map();   // classic project uuid / new-style project id -> name
+  const hidden = new Set();     // sessions that are already shown as a chat, a project or a thread
+  const chanSeen = new Map();   // new-style project id -> last activity we fetched threads for
+  const done = new Map();       // id -> activity time when you marked it done (kept only in this browser)
+  const sources = {};           // diagnostics: source -> "200 · 42 rows"
+  let codeHeaders = window.__claudeTimelineSeedHeaders || null;
+  let orgId = null;
+  let lastRefresh = 0;
+  let lastProjects = 0;
+  let refreshing = false;
+  let ui = null;
+  let lastLoc = '';
+  const state = { open: false, filter: 'all', q: '', sched: false, dock: false };
+
+  const origFetch = window.fetch.bind(window);
+  const ts = (v) => { const t = typeof v === 'string' ? Date.parse(v) : 0; return isNaN(t) ? 0 : t; };
+  const oneLine = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  const cleanNote = (s) => oneLine(String(s || '').replace(/\*\*|__|`/g, '').replace(/^\s*[-•]\s*/, ''), 160);
+  // A thread can start from a card instead of plain text; then the readable line is inside the card.
+  function cardText(body) {
+    const b = String(body || '').trim();
+    if (b[0] !== '{') return b;
+    try {
+      const j = JSON.parse(b);
+      const d = j.answers_decision && j.answers_decision.decision;
+      const blk = j.input && Array.isArray(j.input.blocks) && j.input.blocks[0];
+      const blkText = blk && (typeof blk.text === 'string' ? blk.text : blk.text && blk.text.text);
+      return (typeof j.text === 'string' && j.text) || (d && d.question) || blkText || 'Card';
+    } catch (e) { return b; }
+  }
+
+  /* ---------- borrow the request headers the app itself uses (kept in memory only) ---------- */
+
+  function noteRequest(input, init) {
+    const raw = typeof input === 'string' ? input : (input && input.url) || '';
+    const m = raw.match(/\/api\/organizations\/([0-9a-f-]{36})/i);
+    if (m) orgId = m[1];
+    if (raw.indexOf('/v1/code/') === -1) return;
+    const out = {};
+    const add = (h) => {
+      if (!h) return;
+      if (h instanceof Headers) h.forEach((v, k) => { out[k] = v; });
+      else if (Array.isArray(h)) h.forEach(([k, v]) => { out[k] = v; });
+      else Object.assign(out, h);
+    };
+    if (typeof Request !== 'undefined' && input instanceof Request) add(input.headers);
+    add(init && init.headers);
+    for (const k of Object.keys(out)) if (/^content-(type|length)$/i.test(k)) delete out[k];
+    if (Object.keys(out).length) codeHeaders = out;
+  }
+  window.fetch = function (input, init) {
+    try { noteRequest(input, init); } catch (e) { /* never break the app */ }
+    return origFetch(input, init);
+  };
+
+  /* ---------- reading the lists ---------- */
+
+  async function getRaw(name, url, withHeaders) {
+    try {
+      const res = await origFetch(url, { credentials: 'include', headers: withHeaders ? codeHeaders || {} : {} });
+      if (!res.ok) { sources[name] = String(res.status); return null; }
+      const j = await res.json();
+      const rows = Array.isArray(j) ? j : j && Array.isArray(j.data) ? j.data : [];
+      sources[name] = res.status + ' · ' + rows.length + ' rows';
+      return { j, rows };
+    } catch (e) {
+      sources[name] = 'failed: ' + String(e).slice(0, 80);
+      return null;
+    }
+  }
+  const getJson = async (name, url, withHeaders) => { const r = await getRaw(name, url, withHeaders); return r ? r.rows : null; };
+
+  function put(it) { items.set(it.id, it); }
+
+  // After a list arrives, drop rows of the same kind that should have been in it but are gone (deleted or archived).
+  // `since` is the oldest activity the list reached; 0 means the list was complete.
+  function reconcile(kind, projectId, keep, since) {
+    for (const it of [...items.values()]) {
+      if (it.kind !== kind || (projectId && it.projectId !== projectId)) continue;
+      if (it.t >= since && !keep.has(it.id)) items.delete(it.id);
+    }
+  }
+  const reach = (times, complete) => (complete ? 0 : Math.min.apply(null, times));
+
+  function sessionStatus(x, t, kind) {
+    if (x.worker_status && x.worker_status !== 'idle') return 'working';
+    const post = x.external_metadata && x.external_metadata.post_turn_summary;
+    // "blocked" means Claude's last turn ended by asking you for something. It stays that way, whatever its age, until you reply or archive.
+    if (x.status_bucket === 'blocked' || (post && post.status_category === 'need_input')) return 'attention';
+    if ((x.status_bucket === 'failed' || x.status === 'failed') && Date.now() - t < STALE_AFTER) return 'failed';
+    if (x.unread && kind !== 'scheduled') return 'unread';   // scheduled runs are nearly always unopened; that is not news
+    return 'idle';
+  }
+
+  function putChat(x, keep) {
+    if (x.workspace_session_id) hidden.add(x.workspace_session_id);
+    if (!x.uuid || x.is_archived || x.is_temporary) { items.delete(x.uuid); return 0; }
+    const t = ts(x.updated_at) || ts(x.created_at);
+    if (!t) return 0;
+    const unread = x.last_settled_at && (!x.last_read_at || x.last_read_at < x.last_settled_at);
+    const p = x.project || null;
+    if (p && p.uuid && p.name) projects.set(p.uuid, p.name);
+    keep.add(x.uuid);
+    put({ id: x.uuid, title: x.name || 'Untitled', t, kind: 'chat', href: '/chat/' + x.uuid,
+      project: p ? p.name || '' : '', projectId: p ? p.uuid || '' : '',
+      s: x.live_status === 'running' ? 'working' : unread ? 'unread' : 'idle', note: '' });
+    return t;
+  }
+  async function loadChats(org, limit) {
+    const base = '/api/organizations/' + org + '/';
+    // the light list is about five times smaller than the full one
+    let r = await getRaw('chats', base + 'chat_conversations_v2?limit=' + limit + '&offset=0&light_settings=true&short_summaries=true&archived=false&with_starred=true');
+    if (!r) r = await getRaw('chats', base + 'chat_conversations?limit=' + Math.min(limit, 50));
+    if (!r) return;
+    const keep = new Set();
+    const times = [];
+    for (const x of r.rows) { const t = putChat(x, keep); if (t) times.push(t); }
+    const pinned = r.j && r.j.starred && Array.isArray(r.j.starred.data) ? r.j.starred.data : [];
+    for (const x of pinned) putChat(x, keep);
+    if (times.length) reconcile('chat', '', keep, reach(times, r.rows.length < limit));
+  }
+
+  async function loadClassicProjects(org) {
+    const rows = await getJson('projects', '/api/organizations/' + org + '/projects?include_harmony_projects=true&limit=200');
+    if (rows) { for (const p of rows) if (p.uuid && p.name) projects.set(p.uuid, p.name); lastProjects = Date.now(); }
+  }
+
+  async function loadThreads(ch) {
+    const rows = await getJson('threads:' + ch.name, '/v1/code/channels/' + ch.id + '/timeline?limit=100&thread_roots_only=true', true);
+    if (!rows) return;
+    const keep = new Set();
+    const times = [];
+    for (const m of rows) {
+      for (const b of m.bound_sessions || []) if (b && b.id) hidden.add(b.id);
+      if (!m.id || !m.has_thread) continue;
+      const t = ts(m.last_reply_at) || ts(m.created_at);
+      if (!t) continue;
+      const bound = (m.bound_sessions || [])[0];
+      const waiting = (m.open_decisions || []).length || (m.thread_waiting_connector_card_ids || []).length || /open|pending|waiting/i.test(m.decision_state || '');
+      const s = m.thread_any_session_working ? 'working'
+        : m.thread_status === 'needs_input' || waiting ? 'attention'
+        : m.has_unread ? 'unread'
+        : m.thread_status === 'resolved' ? 'resolved' : 'idle';
+      let href = '/code/project/' + ch.id + '?thread=' + m.id;
+      try { if (m.thread_url) { const u = new URL(m.thread_url); if (u.origin === location.origin) href = u.pathname + u.search; } } catch (e) { /* keep default */ }
+      keep.add(m.id); times.push(t);
+      put({ id: m.id, title: oneLine((bound && bound.title) || m.thread_preview || cardText(m.body), 90) || 'Thread', t, kind: 'thread', href, project: ch.name, projectId: ch.id, s, note: '' });
+    }
+    if (times.length) reconcile('thread', ch.id, keep, reach(times, rows.length < 100));
+    chanSeen.set(ch.id, ch.last_activity_at || '');
+  }
+
+  async function loadNewProjects() {
+    const rows = await getJson('new-style projects', '/v1/code/channels?scope=joined&include_members=false&include_archived=false&limit=200&include_needs_attention_thread_count=true', true);
+    if (!rows) return;
+    const live = new Set();
+    const jobs = [];
+    for (const ch of rows) {
+      if (!ch.id || ch.archived_at) continue;
+      live.add(ch.id);
+      projects.set(ch.id, ch.name || 'Project');
+      if (ch.channel_session_id) hidden.add(ch.channel_session_id);
+      if (ch.overview_session_id) hidden.add(ch.overview_session_id);
+      const t = Math.max(ts(ch.last_message_at), ts(ch.last_activity_at)) || ts(ch.updated_at) || ts(ch.created_at);
+      put({ id: ch.id, title: ch.name || 'Project', t, kind: 'project', href: '/code/project/' + ch.id, project: '', projectId: ch.id, s: ch.has_unread ? 'unread' : 'idle', note: '' });
+      const mine = [...items.values()].filter((it) => it.kind === 'thread' && it.projectId === ch.id);
+      const changed = chanSeen.get(ch.id) !== (ch.last_activity_at || '');
+      if (changed || !chanSeen.has(ch.id) || mine.some((it) => it.s === 'working')) jobs.push(loadThreads(ch));
+    }
+    await Promise.all(jobs);
+    for (const it of [...items.values()]) if ((it.kind === 'project' || it.kind === 'thread') && !live.has(it.projectId)) items.delete(it.id);
+  }
+
+  async function loadSessions(name, url, kind) {
+    const rows = await getJson(name, url, true);
+    if (!rows) return;
+    const keep = new Set();
+    const times = [];
+    for (const x of rows) {
+      if (!x.id) continue;
+      if (x.status === 'archived') { items.delete(x.id); continue; }
+      if (x.trigger_id && kind !== 'scheduled') continue;      // scheduled runs come from their own list
+      const t = ts(x.last_event_at) || ts(x.updated_at) || ts(x.created_at);
+      if (!t) continue;
+      keep.add(x.id); times.push(t);
+      const s = sessionStatus(x, t, kind);
+      const post = x.external_metadata && x.external_metadata.post_turn_summary;
+      put({ id: x.id, title: x.title || 'Untitled', t, kind,
+        href: kind === 'code' ? '/code/session_' + x.id.replace(/^[a-z]+_/, '') : '/cowork/' + x.id,
+        project: '', projectId: x.chat_project_id || '', s,
+        note: s === 'attention' || s === 'failed' ? cleanNote((post && post.status_detail) || x.status_line) : '' });
+    }
+    if (times.length) reconcile(kind, '', keep, reach(times, rows.length < 100));
+  }
+
+  async function findOrg() {
+    if (orgId) return orgId;
+    const c = document.cookie.match(/lastActiveOrg=([0-9a-f-]{36})/i);
+    if (c) return (orgId = c[1]);
+    try {
+      const list = await origFetch('/api/organizations', { credentials: 'include' }).then((r) => r.json());
+      if (Array.isArray(list) && list[0] && list[0].uuid) orgId = list[0].uuid;
+    } catch (e) { /* leave empty */ }
+    return orgId;
+  }
+
+  // full: first load, opening the panel, the Refresh button. Otherwise a lighter periodic update.
+  async function refresh(full) {
+    if (refreshing) return;
+    refreshing = true; render();
+    try {
+      const org = await findOrg();
+      for (let i = 0; i < 10 && !codeHeaders; i++) await new Promise((r) => setTimeout(r, 300));   // the app sends these within moments of loading
+      if (!codeHeaders && org) codeHeaders = { 'anthropic-version': '2023-06-01', 'x-organization-uuid': org };
+      const jobs = [
+        loadNewProjects(),
+        loadSessions('code sessions', '/v1/code/sessions?limit=100', 'code'),
+        loadSessions('cowork tasks', '/v1/code/sessions?tags=cowork-remote&limit=100&statuses=active&statuses=paused&statuses=failed&omit_bound_device=true', 'cowork'),
+        loadSessions('scheduled runs', '/v1/code/sessions?only_trigger_sessions=true&limit=100&exclude_tags=-', 'scheduled'),
+      ];
+      if (org) {
+        jobs.push(loadChats(org, full ? 100 : 40));
+        if (full || Date.now() - lastProjects > 600000) jobs.push(loadClassicProjects(org));
+      }
+      await Promise.all(jobs);
+      lastRefresh = Date.now();
+      save();
+    } finally {
+      refreshing = false; render();
+    }
+  }
+
+  /* ---------- remembering between page loads ---------- */
+
+  function save() {
+    try {
+      const list = [...items.values()].sort((a, b) => b.t - a.t).slice(0, MAX_ITEMS);
+      for (const id of [...done.keys()]) if (!items.has(id)) done.delete(id);
+      localStorage.setItem(LS_KEY, JSON.stringify({ items: list, projects: [...projects], hidden: [...hidden].slice(-800), chanSeen: [...chanSeen],
+        done: [...done], sched: state.sched, dock: state.dock, open: state.dock && state.open }));
+      localStorage.removeItem('claudeTimeline.v1');
+    } catch (e) { /* storage full or blocked: keep working in memory */ }
+  }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if (!d) return;
+      for (const it of d.items || []) if (it && it.id) items.set(it.id, it);
+      for (const [k, v] of d.projects || []) projects.set(k, v);
+      for (const id of d.hidden || []) hidden.add(id);
+      for (const [k, v] of d.chanSeen || []) chanSeen.set(k, v);
+      for (const [k, v] of d.done || []) done.set(k, v);
+      state.sched = !!d.sched; state.dock = !!d.dock; state.open = !!(d.dock && d.open);
+    } catch (e) { /* start empty */ }
+  }
+
+  /* ---------- what is shown ---------- */
+
+  // Scheduled runs stay out unless switched on, except one that is waiting for you, failed or running.
+  const shown = (it) => !hidden.has(it.id) && (it.kind !== 'scheduled' || state.sched || it.s === 'attention' || it.s === 'failed' || it.s === 'working');
+  const visible = () => [...items.values()].filter(shown).sort((a, b) => b.t - a.t);   // the only ordering rule
+  // A Done mark holds until the thread has new activity.
+  const isDone = (it) => done.has(it.id) && done.get(it.id) >= it.t && it.s !== 'working';
+  const projectName = (it) => it.kind === 'project' ? '' : it.project || projects.get(it.projectId) || '';
+
+  // Status as displayed: Done marks applied, and a project takes its colour from its threads.
+  function effective(all) {
+    const eff = new Map();
+    for (const it of all) if (it.kind !== 'project') eff.set(it.id, { s: isDone(it) ? 'done' : it.s, n: 0 });
+    for (const p of all) {
+      if (p.kind !== 'project') continue;
+      const mine = all.filter((it) => it.kind === 'thread' && it.projectId === p.id).map((it) => eff.get(it.id).s);
+      const attn = mine.filter((s) => s === 'attention').length;
+      eff.set(p.id, attn ? { s: 'attention', n: attn } : mine.includes('working') ? { s: 'working', n: 0 } : { s: isDone(p) ? 'done' : p.s, n: 0 });
+    }
+    return eff;
+  }
+
+  function toggleDone(id) {
+    const it = items.get(id);
+    if (!it) return;
+    if (isDone(it)) done.delete(id); else done.set(id, it.t);
+    save(); render();
+  }
+
+  // Open a thread inside the app without reloading the page.
+  function go(href) {
+    try {
+      history.pushState({}, '', href);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+    } catch (e) { location.href = href; return; }
+    if (docked()) render(); else setOpen(false);
+  }
+
+  function diagnosticsText() {
+    const all = visible(), eff = effective(all), byKind = {}, byStatus = {};
+    for (const it of all) { byKind[it.kind] = (byKind[it.kind] || 0) + 1; const s = eff.get(it.id).s; byStatus[s] = (byStatus[s] || 0) + 1; }
+    return JSON.stringify({ tool: 'Timeline for Claude ' + VERSION, at: new Date().toISOString(), rows: all.length, byKind, byStatus,
+      hiddenDuplicates: hidden.size, doneMarks: done.size, headers: codeHeaders ? Object.keys(codeHeaders).length : 0, sources }, null, 1);
+  }
+
+  /* ---------- the panel ---------- */
+
+  const CSS = `
+:host{all:initial}
+*{box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.root{--bg:#fff;--fg:#1f1e1d;--mut:#73726c;--line:#e6e4dd;--hov:#f3f1ea;--chip:#eceae3;--acc:#c6613f}
+.root.dark{--bg:#1f1e1d;--fg:#f0eee6;--mut:#a3a199;--line:#3a3936;--hov:#2b2a27;--chip:#33322e;--acc:#d97757}
+.tab{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;background:var(--bg);color:var(--fg);border:1px solid var(--mut);border-right:0;border-left:4px solid var(--acc);border-radius:10px 0 0 10px;padding:18px 8px;cursor:pointer;font-size:14px;font-weight:600;writing-mode:vertical-rl;letter-spacing:.05em;display:flex;align-items:center;gap:8px;box-shadow:-3px 3px 14px rgba(0,0,0,.22)}
+.tab:hover{background:var(--hov)}
+.open .tab{right:min(760px,calc(100vw - 40px));z-index:2147483002;box-shadow:-3px 3px 10px rgba(0,0,0,.18)}
+.open.dock .tab{right:${DOCK_W}px}
+.badge{writing-mode:horizontal-tb;background:#d43c33;color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11px;font-weight:600;padding:0 5px}
+.panel{position:fixed;top:0;right:0;height:100vh;width:min(760px,100vw);z-index:2147483001;background:var(--bg);color:var(--fg);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;font-size:13px}
+.dock .panel{width:${DOCK_W}px;box-shadow:none}
+.head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
+.head h1{font-size:15px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head small{color:var(--mut);font-weight:400;font-size:11px;margin-left:8px}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:4px 9px;cursor:pointer}
+button:hover{background:var(--hov)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.pri:hover{background:var(--acc);filter:brightness(1.08)}
+.bar{display:flex;align-items:center;gap:6px;padding:0 14px 10px;flex-wrap:wrap}
+.chip{border-radius:14px;padding:3px 10px}
+.chip.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.chip.opt{border-style:dashed;color:var(--mut)}
+.chip.opt.on{border-style:solid;background:var(--chip);color:var(--fg);border-color:var(--mut)}
+input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:4px 9px;flex:1;min-width:120px;outline:none}
+input:focus{border-color:var(--acc)}
+.list{flex:1;overflow:auto;border-top:1px solid var(--line)}
+.day{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--mut);font-size:11px;padding:8px 14px 4px;text-transform:uppercase;letter-spacing:.05em}
+a.row{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,160px) 66px 62px;gap:10px;align-items:center;padding:7px 14px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line);outline:none}
+.dock a.row{grid-template-columns:18px minmax(0,1fr) 58px}
+a.row:hover,a.row:focus{background:var(--hov)}
+a.row.cur{box-shadow:inset 3px 0 0 var(--acc)}
+a.row.done .t{color:var(--mut)}
+.tt{min-width:0}
+.t,.n,.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n,.sub{color:var(--mut);font-size:11.5px;margin-top:1px}
+.sub{display:none}
+.dock .sub{display:block}
+.dock .p,.dock .k{display:none}
+.p{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.k{font-size:10.5px;background:var(--chip);border-radius:5px;padding:2px 0;text-align:center;color:var(--mut)}
+.w{color:var(--mut);font-size:12px;text-align:right;white-space:nowrap}
+.dn{display:none;padding:1px 8px;font-size:12px}
+a.row:hover .dn,a.row:focus .dn{display:inline-block}
+a.row:hover .tm,a.row:focus .tm{display:none}
+.st{width:12px;height:12px;border-radius:50%;display:inline-block;justify-self:center;font-size:12px;line-height:12px;text-align:center;font-weight:700}
+.st.idle{border:1.5px solid var(--mut);opacity:.45}
+.st.attention{background:#d43c33}
+.st.unread{background:#3b82f6}
+.st.failed{color:#d43c33}
+.st.resolved{color:#3f9a5f}
+.st.done{color:var(--mut)}
+.st.working{border:2px solid var(--line);border-top-color:#3b82f6;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.empty{color:var(--mut);padding:28px 14px;line-height:1.5}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 14px;border-top:1px solid var(--line);color:var(--mut);font-size:11px}
+.foot button{border:0;padding:2px 4px;color:var(--mut);font-size:11px}
+textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:inherit;background:var(--hov);border:1px solid var(--line);border-radius:7px}
+@media (max-width:620px){a.row{grid-template-columns:18px minmax(0,1fr) 58px}.p,.k{display:none}.sub{display:block}}
+`;
+
+  const h = (tag, props, ...kids) => {
+    const e = document.createElement(tag);
+    if (props) for (const k in props) {
+      if (k === 'class') e.className = props[k];
+      else if (k === 'text') e.textContent = props[k];
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), props[k]);
+      else e.setAttribute(k, props[k]);
+    }
+    for (const c of kids) if (c !== null && c !== undefined) e.append(c);
+    return e;
+  };
+
+  const KIND = { chat: 'Chat', project: 'Project', thread: 'Thread', cowork: 'Cowork', code: 'Code', scheduled: 'Scheduled' };
+  const STATUS_TITLE = { attention: 'Needs you', unread: 'New reply you have not opened', working: 'Working now', resolved: 'Resolved', failed: 'Failed', done: 'Marked done by you', idle: '' };
+
+  function when(t) {
+    const d = Date.now() - t;
+    if (d < 60e3) return 'now';
+    if (d < 3600e3) return Math.floor(d / 60e3) + 'm';
+    const dt = new Date(t);
+    if (d < DAY && dt.getDate() === new Date().getDate()) return Math.floor(d / 3600e3) + 'h';
+    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  function dayLabel(t) {
+    const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((start(new Date()) - start(new Date(t))) / DAY);
+    if (diff <= 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    return new Date(t).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  }
+  function isDark() {
+    try {
+      const m = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g);
+      if (m && m.length >= 3 && !(m.length > 3 && +m[3] === 0)) return 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2] < 128;
+    } catch (e) { /* fall through */ }
+    return matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  // Docked: the panel sits beside the app instead of over it, and stays open while you jump between threads.
+  const docked = () => state.dock && state.open && window.innerWidth >= 900;
+  let marginSet = false;
+  function applyDock() {
+    const on = docked();
+    if (on) { document.documentElement.style.marginRight = DOCK_W + 'px'; marginSet = true; }
+    else if (marginSet) { document.documentElement.style.marginRight = ''; marginSet = false; }
+  }
+
+  function mount() {
+    if (ui) { if (!ui.host.isConnected) document.documentElement.append(ui.host); return; }
+    const host = h('div', { id: 'claude-timeline-host' });
+    const shadow = host.attachShadow({ mode: 'open' });
+    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(CSS); shadow.adoptedStyleSheets = [sheet]; } catch (e) { /* unstyled but usable */ }
+    const root = h('div', { class: 'root' });
+    shadow.append(root);
+    ui = { host, root, shadow };
+    // one set of listeners for the whole panel
+    root.addEventListener('click', (e) => {
+      const dn = e.target.closest && e.target.closest('.dn');
+      const row = e.target.closest && e.target.closest('a.row');
+      if (dn && row) { e.preventDefault(); e.stopPropagation(); toggleDone(row.dataset.id); return; }
+      if (!row || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;   // Ctrl+click keeps opening a new tab
+      e.preventDefault();
+      go(row.getAttribute('href'));
+    });
+    root.addEventListener('keydown', (e) => {
+      const act = shadow.activeElement;
+      if (!act) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const stops = [root.querySelector('input'), ...root.querySelectorAll('a.row')].filter(Boolean);
+        const i = stops.indexOf(act);
+        const next = stops[i + (e.key === 'ArrowDown' ? 1 : -1)];
+        if (i !== -1 && next) { e.preventDefault(); next.focus(); }
+      } else if ((e.key === 'd' || e.key === 'D') && act.matches('a.row') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault(); toggleDone(act.dataset.id);
+      }
+    });
+    document.documentElement.append(host);
+    render();
+  }
+
+  function setOpen(v) {
+    state.open = v;
+    save();
+    render();
+    if (v) {
+      if (Date.now() - lastRefresh > 20000) refresh(true);
+      const inp = ui && ui.root.querySelector('input');
+      if (inp && !docked()) inp.focus();
+    }
+  }
+
+  let renderTimer = 0;
+  function render() {
+    if (!ui) return;
+    const root = ui.root;
+    const act = ui.shadow.activeElement;
+    const focusInput = !!act && act.tagName === 'INPUT';
+    const focusRow = act && act.matches && act.matches('a.row') ? act.dataset.id : '';
+    const scroll = (root.querySelector('.list') || {}).scrollTop || 0;
+    applyDock();
+    root.className = 'root' + (isDark() ? ' dark' : '') + (docked() ? ' dock' : '') + (state.open ? ' open' : '');
+    lastLoc = location.href;
+    const all = visible();
+    const eff = effective(all);
+    const st = (it) => eff.get(it.id).s;
+    const needs = (it) => it.kind !== 'project' && (st(it) === 'attention' || st(it) === 'failed');   // a project's threads are listed themselves
+    const nAttn = all.filter(needs).length;
+    const nUnread = all.filter((it) => st(it) === 'unread').length;
+    const nWork = all.filter((it) => st(it) === 'working' && it.kind !== 'project').length;
+    root.replaceChildren();
+
+    root.append(h('div', { class: 'tab', title: (state.open ? 'Close' : 'Open') + ' timeline (Alt+T)', onclick: () => setOpen(!state.open) },
+      nAttn ? h('span', { class: 'badge', text: String(nAttn) }) : null, 'Timeline'));
+    if (!state.open) return;
+
+    const q = state.q.toLowerCase();
+    const rows = all.filter((it) => {
+      if (state.filter === 'attention' && !needs(it)) return false;
+      if (state.filter === 'unread' && st(it) !== 'unread') return false;
+      if (state.filter === 'working' && st(it) !== 'working') return false;
+      if (q && !(it.title + ' ' + projectName(it) + ' ' + KIND[it.kind]).toLowerCase().includes(q)) return false;
+      return true;
+    }).slice(0, 300);
+
+    const chip = (id, label, n) => h('button', { class: 'chip' + (state.filter === id ? ' on' : ''), text: label + (n ? ' ' + n : ''), onclick: () => { state.filter = id; render(); } });
+    const search = h('input', { type: 'search', placeholder: 'Filter by title, project or type', value: state.q });
+    search.addEventListener('input', () => { state.q = search.value; clearTimeout(renderTimer); renderTimer = setTimeout(render, 120); });
+
+    const list = h('div', { class: 'list' });
+    let lastDay = '';
+    const here = location.pathname + location.search;
+    for (const it of rows) {
+      const d = dayLabel(it.t);
+      if (d !== lastDay) { list.append(h('div', { class: 'day', text: d })); lastDay = d; }
+      const e = eff.get(it.id);
+      const mark = h('span', { class: 'st ' + e.s, title: STATUS_TITLE[e.s] || '' });
+      if (e.s === 'resolved' || e.s === 'done') mark.textContent = '✓';
+      if (e.s === 'failed') mark.textContent = '!';
+      const pn = projectName(it);
+      const cell = h('div', { class: 'tt' },
+        h('div', { class: 't', text: it.title + (e.n ? '  (' + e.n + ' need you)' : '') }),
+        h('div', { class: 'sub', text: (pn ? pn + ' · ' : '') + (KIND[it.kind] || it.kind) }),
+        it.note && e.s !== 'done' ? h('div', { class: 'n', text: it.note }) : null);
+      const doneNow = e.s === 'done';
+      const time = h('span', { class: 'w' }, h('span', { class: 'tm', text: when(it.t) }),
+        e.s === 'working' ? null : h('button', { class: 'dn', tabindex: '-1', text: doneNow ? 'Undo' : 'Done', title: doneNow ? 'Remove your Done mark' : 'Mark done. Kept only in this list; nothing is sent to Claude. (D)' }));
+      list.append(h('a', { class: 'row' + (here === it.href ? ' cur' : '') + (doneNow ? ' done' : ''), href: it.href, 'data-id': it.id,
+        title: it.title + (it.note ? '\n' + it.note : '') + '\n' + new Date(it.t).toLocaleString() },
+        mark, cell, h('span', { class: 'p', text: pn }), h('span', { class: 'k', text: KIND[it.kind] || it.kind }), time));
+    }
+    if (!rows.length) list.append(h('div', { class: 'empty', text: refreshing ? 'Loading your threads…' : all.length ? 'Nothing matches this filter.' : 'No threads found. Press Refresh; if it stays empty, press Diagnostics and open an issue with the copied text.' }));
+
+    const upd = refreshing ? 'updating…' : lastRefresh ? 'updated ' + new Date(lastRefresh).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'saved copy';
+    const diagBtn = h('button', { text: 'Diagnostics', title: 'Copy a short health report (counts only, no titles or messages)', onclick: () => {
+      const text = diagnosticsText();
+      const ok = () => { diagBtn.textContent = 'Copied'; setTimeout(() => { diagBtn.textContent = 'Diagnostics'; }, 1500); };
+      const fallback = () => { const ta = h('textarea', { readonly: '' }); ta.value = text; root.querySelector('.panel').insertBefore(ta, root.querySelector('.list')); ta.select(); };
+      try { navigator.clipboard.writeText(text).then(ok, fallback); } catch (err) { fallback(); }
+    } });
+
+    root.append(h('div', { class: 'panel' },
+      h('div', { class: 'head' },
+        h('h1', null, 'Timeline', h('small', { text: all.length + ' threads' })),
+        h('button', { text: 'Refresh', title: upd, onclick: () => refresh(true) }),
+        h('button', { class: state.dock ? '' : 'pri', text: state.dock ? 'Undock' : 'Dock to side', title: state.dock ? 'Show the timeline over the page again' : 'Keep the timeline open beside the page', onclick: () => { state.dock = !state.dock; save(); render(); } }),
+        h('button', { text: '✕', title: 'Close (Esc)', onclick: () => setOpen(false) })),
+      h('div', { class: 'bar' }, chip('all', 'All'), chip('attention', 'Needs you', nAttn), chip('unread', 'Unread', nUnread), chip('working', 'Working', nWork),
+        h('button', { class: 'chip opt' + (state.sched ? ' on' : ''), text: 'Scheduled runs', title: 'Also list scheduled runs', onclick: () => { state.sched = !state.sched; save(); render(); } }), search),
+      list,
+      h('div', { class: 'foot' }, h('span', { text: upd + ' · ↑↓ move · Enter open · D done' }), diagBtn)));
+    root.querySelector('.list').scrollTop = scroll;
+    if (focusInput) { const inp = root.querySelector('input'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    else if (focusRow) { const r = [...root.querySelectorAll('a.row')].find((a) => a.dataset.id === focusRow); if (r) r.focus(); }
+  }
+
+  /* ---------- start ---------- */
+
+  load();
+  const start = () => setTimeout(() => { mount(); setTimeout(() => { if (!document.hidden) refresh(true); }, 2500); }, 800);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  setInterval(() => {
+    if (ui && !ui.host.isConnected) document.documentElement.append(ui.host);
+    if (document.hidden) return;
+    const age = Date.now() - lastRefresh;
+    if (state.open ? age > 60000 : age > 180000) refresh(false);      // closed: only keeps the red count on the tab current
+    else if (state.open) render();                                    // keeps "5m" style times fresh
+  }, 30000);
+  setInterval(() => { if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false); });
+  window.addEventListener('resize', () => { if (state.dock && state.open) render(); });
+  window.addEventListener('pagehide', save);
+  window.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); setOpen(!state.open); }
+    else if (e.key === 'Escape' && state.open && !docked()) setOpen(false);
+  }, true);
+  window.__claudeTimelineDiagnostics = diagnosticsText;
+})();
