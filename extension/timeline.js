@@ -1,15 +1,15 @@
-/* Timeline for Claude (unofficial) 0.6.0
+/* Timeline for Claude (unofficial) 0.7.0
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
- * Toggle with the "Timeline" tab on the right edge or Alt+T.
+ * Toggle with the "Timeline" tab on the right edge, the toolbar button or Alt+T.
  */
 (() => {
   'use strict';
   if (window.__claudeTimeline) return;
   window.__claudeTimeline = true;
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
@@ -559,7 +559,14 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
   /* ---------- start ---------- */
 
   load();
-  const start = () => setTimeout(() => { mount(); setTimeout(() => { if (!document.hidden) refresh(true); }, 2500); }, 800);
+  const start = () => setTimeout(() => {
+    mount();
+    if (location.hash === '#timeline') {            // opened from the toolbar button on another site
+      try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* keep the hash */ }
+      if (!state.open) setOpen(true);
+    }
+    setTimeout(() => { if (!document.hidden) refresh(true); }, 2500);
+  }, 800);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   setInterval(() => {
     if (ui && !ui.host.isConnected) document.documentElement.append(ui.host);
@@ -576,5 +583,8 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); setOpen(!state.open); }
     else if (e.key === 'Escape' && state.open && !docked()) setOpen(false);
   }, true);
+  window.addEventListener('message', (e) => {       // toolbar button, relayed by bridge.js
+    if (e.source === window && e.origin === location.origin && e.data && e.data.source === 'timeline-for-claude' && e.data.type === 'toggle') setOpen(!state.open);
+  });
   window.__claudeTimelineDiagnostics = diagnosticsText;
 })();

@@ -19,6 +19,7 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 - **Dock to side.** Keep the timeline open beside the page as a permanent navigator.
 - **Done marks.** Mark a row done to clear it from your to-do counts. The mark lives only in your browser; nothing is sent and no tokens are used. It clears itself when the thread gets new activity.
 - **Filters.** Needs you, Unread, Working, a text filter, and a switch to include scheduled runs.
+- **Toolbar button.** Click the add-on's icon in the browser toolbar to toggle the panel. On any other site, it opens claude.ai with the timeline showing.
 - **Keyboard.** Alt+T toggles the panel, arrow keys move, Enter opens, D marks done.
 
 ![Docked beside the page](docs/docked.png)
