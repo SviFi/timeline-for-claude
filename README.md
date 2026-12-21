@@ -39,7 +39,7 @@ Tested in Chrome. Other Chromium browsers (Edge, Brave, Vivaldi, Opera, Arc) sho
 - It runs only on `https://claude.ai/*` and asks for no other browser permissions.
 - It reads the same thread lists the web app itself loads, using your existing signed-in session.
 - It only reads. It never sends a message, changes a thread, or archives anything.
-- Nothing leaves your browser: no analytics, no external requests. The list is cached in the page's local storage so it appears instantly.
+- Nothing leaves your browser: no analytics, no external requests. The list is cached in the page's local storage so it appears instantly. See [PRIVACY.md](PRIVACY.md).
 
 ## Please read before using
 
