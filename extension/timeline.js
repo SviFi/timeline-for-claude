@@ -9,7 +9,7 @@
   if (window.__claudeTimeline) return;
   window.__claudeTimeline = true;
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.7.1';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
@@ -282,16 +282,11 @@
   const isDone = (it) => done.has(it.id) && done.get(it.id) >= it.t && it.s !== 'working';
   const projectName = (it) => it.kind === 'project' ? '' : it.project || projects.get(it.projectId) || '';
 
-  // Status as displayed: Done marks applied, and a project takes its colour from its threads.
+  // Status as displayed: Done marks applied. A project row shows only its own state;
+  // its threads have rows of their own, so they are never counted twice.
   function effective(all) {
     const eff = new Map();
-    for (const it of all) if (it.kind !== 'project') eff.set(it.id, { s: isDone(it) ? 'done' : it.s, n: 0 });
-    for (const p of all) {
-      if (p.kind !== 'project') continue;
-      const mine = all.filter((it) => it.kind === 'thread' && it.projectId === p.id).map((it) => eff.get(it.id).s);
-      const attn = mine.filter((s) => s === 'attention').length;
-      eff.set(p.id, attn ? { s: 'attention', n: attn } : mine.includes('working') ? { s: 'working', n: 0 } : { s: isDone(p) ? 'done' : p.s, n: 0 });
-    }
+    for (const it of all) eff.set(it.id, { s: isDone(it) ? 'done' : it.s });
     return eff;
   }
 
@@ -521,7 +516,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
       if (e.s === 'failed') mark.textContent = '!';
       const pn = projectName(it);
       const cell = h('div', { class: 'tt' },
-        h('div', { class: 't', text: it.title + (e.n ? '  (' + e.n + ' need you)' : '') }),
+        h('div', { class: 't', text: it.title }),
         h('div', { class: 'sub', text: (pn ? pn + ' · ' : '') + (KIND[it.kind] || it.kind) }),
         it.note && e.s !== 'done' ? h('div', { class: 'n', text: it.note }) : null);
       const doneNow = e.s === 'done';

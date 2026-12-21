@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Timeline for Claude (unofficial)",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "One chronological list of all your Claude threads: chats, projects, Cowork tasks and Code sessions. Unofficial add-on.",
   "homepage_url": "https://github.com/SviFi/timeline-for-claude",
   "content_scripts": [
