@@ -2,6 +2,8 @@
 
 One strictly chronological list of every Claude thread you have, whatever project or section it lives in.
 
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/fbcefannlmgfkandnminelaameocbkgh)**
+
 ![The timeline panel open over claude.ai](docs/timeline.png)
 
 ## Why
@@ -26,12 +28,14 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 
 ## Install
 
-Not in the Chrome Web Store yet. To load it yourself:
+**From the store.** Open [Timeline for Claude in the Chrome Web Store](https://chromewebstore.google.com/detail/fbcefannlmgfkandnminelaameocbkgh) and click **Add to Chrome**. Then open claude.ai: a "Timeline" tab appears on the right edge. Updates arrive automatically.
+
+**From source.** To run the code in this repository, which can be a version ahead of the store:
 
 1. Download this repository (Code → Download ZIP) and unzip it.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the `extension` folder.
-4. Reload claude.ai. A "Timeline" tab appears on the right edge.
+4. Reload claude.ai.
 
 Tested in Chrome. Other Chromium browsers (Edge, Brave, Vivaldi, Opera, Arc) should work the same way but are untested. It cannot run in the Claude desktop or mobile apps.
 
