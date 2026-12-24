@@ -37,6 +37,8 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 3. Click **Load unpacked** and choose the `extension` folder.
 4. Reload claude.ai.
 
+A copy loaded this way marks itself with a "LOC" badge on its toolbar icon and a "LOCAL" label in the panel. If the store copy is installed as well, the local copy is the one that runs, once the store copy is at 0.7.2 or later.
+
 Tested in Chrome. Other Chromium browsers (Edge, Brave, Vivaldi, Opera, Arc) should work the same way but are untested. It cannot run in the Claude desktop or mobile apps.
 
 ## How it works, and what it does not do

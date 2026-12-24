@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.7.0
+/* Timeline for Claude (unofficial) 0.7.3
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -6,10 +6,33 @@
  */
 (() => {
   'use strict';
-  if (window.__claudeTimeline) return;
-  window.__claudeTimeline = true;
+  if (/^\/(api|v1)\//.test(location.pathname)) return;   // sign-in callbacks and raw data pages are not the app; they also forbid requests
+  // Two copies can be installed at once: the store one and one loaded from a folder. Only one may run on a page.
+  const prior = window.__claudeTimeline;
+  if (prior === true) return;                   // a copy older than 0.7.2 got here first; it cannot step aside
+  const copies = prior || (window.__claudeTimeline = []);
+  const MY_SLOT = copies.length;
+  const MY_ID = ((new Error().stack || '').match(/chrome-extension:\/\/([a-p]{32})\//) || [])[1] || '';
+  copies.push(MY_ID);
+  // bridge.js of a copy loaded from a folder answers this question with its id; store copies stay silent.
+  function localIds() {
+    const ids = [];
+    const hear = (e) => { if (typeof e.detail === 'string' && /^[a-p]{32}$/.test(e.detail)) ids.push(e.detail); };
+    document.addEventListener('timeline-for-claude:local', hear);
+    try { document.dispatchEvent(new Event('timeline-for-claude:who')); } catch (e) { /* nobody answers */ }
+    document.removeEventListener('timeline-for-claude:local', hear);
+    return ids;
+  }
+  let isLocal = false;                          // set once at start
+  // The copy loaded from a folder runs if there is one, so the copy being tested is the one on screen; otherwise the first copy.
+  function inCharge() {
+    const ids = localIds();
+    isLocal = !!MY_ID && ids.includes(MY_ID);
+    const local = copies.findIndex((id) => id && ids.includes(id));
+    return (local < 0 ? 0 : local) === MY_SLOT;
+  }
 
-  const VERSION = '0.7.1';
+  const VERSION = '0.7.3';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
@@ -309,7 +332,7 @@
   function diagnosticsText() {
     const all = visible(), eff = effective(all), byKind = {}, byStatus = {};
     for (const it of all) { byKind[it.kind] = (byKind[it.kind] || 0) + 1; const s = eff.get(it.id).s; byStatus[s] = (byStatus[s] || 0) + 1; }
-    return JSON.stringify({ tool: 'Timeline for Claude ' + VERSION, at: new Date().toISOString(), rows: all.length, byKind, byStatus,
+    return JSON.stringify({ tool: 'Timeline for Claude ' + VERSION + (isLocal ? ' (local copy)' : ''), at: new Date().toISOString(), rows: all.length, byKind, byStatus,
       hiddenDuplicates: hidden.size, doneMarks: done.size, headers: codeHeaders ? Object.keys(codeHeaders).length : 0, sources }, null, 1);
   }
 
@@ -324,6 +347,8 @@
 .tab:hover{background:var(--hov)}
 .open .tab{right:min(760px,calc(100vw - 40px));z-index:2147483002;box-shadow:-3px 3px 10px rgba(0,0,0,.18)}
 .open.dock .tab{right:${DOCK_W}px}
+.loc{background:#1f6feb;color:#fff;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 5px;margin-left:8px;vertical-align:middle}
+.tab .loc{margin:0;padding:5px 1px}
 .badge{writing-mode:horizontal-tb;background:#d43c33;color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11px;font-weight:600;padding:0 5px}
 .panel{position:fixed;top:0;right:0;height:100vh;width:min(760px,100vw);z-index:2147483001;background:var(--bg);color:var(--fg);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;font-size:13px}
 .dock .panel{width:${DOCK_W}px;box-shadow:none}
@@ -488,7 +513,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     root.replaceChildren();
 
     root.append(h('div', { class: 'tab', title: (state.open ? 'Close' : 'Open') + ' timeline (Alt+T)', onclick: () => setOpen(!state.open) },
-      nAttn ? h('span', { class: 'badge', text: String(nAttn) }) : null, 'Timeline'));
+      nAttn ? h('span', { class: 'badge', text: String(nAttn) }) : null, 'Timeline', isLocal ? h('span', { class: 'loc', text: 'LOCAL' }) : null));
     if (!state.open) return;
 
     const q = state.q.toLowerCase();
@@ -538,7 +563,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
 
     root.append(h('div', { class: 'panel' },
       h('div', { class: 'head' },
-        h('h1', null, 'Timeline', h('small', { text: all.length + ' threads' })),
+        h('h1', null, 'Timeline', isLocal ? h('span', { class: 'loc', text: 'LOCAL ' + VERSION, title: 'This copy is loaded from a folder on this computer, not installed from the store' }) : null, h('small', { text: all.length + ' threads' })),
         h('button', { text: 'Refresh', title: upd, onclick: () => refresh(true) }),
         h('button', { class: state.dock ? '' : 'pri', text: state.dock ? 'Undock' : 'Dock to side', title: state.dock ? 'Show the timeline over the page again' : 'Keep the timeline open beside the page', onclick: () => { state.dock = !state.dock; save(); render(); } }),
         h('button', { text: '✕', title: 'Close (Esc)', onclick: () => setOpen(false) })),
@@ -553,8 +578,10 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
 
   /* ---------- start ---------- */
 
-  load();
   const start = () => setTimeout(() => {
+    if (!inCharge()) return;                        // another copy of this add-on runs on this page
+    load();
+    listen();
     mount();
     if (location.hash === '#timeline') {            // opened from the toolbar button on another site
       try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* keep the hash */ }
@@ -562,24 +589,26 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     }
     setTimeout(() => { if (!document.hidden) refresh(true); }, 2500);
   }, 800);
+  function listen() {
+    setInterval(() => {
+      if (ui && !ui.host.isConnected) document.documentElement.append(ui.host);
+      if (document.hidden) return;
+      const age = Date.now() - lastRefresh;
+      if (state.open ? age > 60000 : age > 180000) refresh(false);      // closed: only keeps the red count on the tab current
+      else if (state.open) render();                                    // keeps "5m" style times fresh
+    }, 30000);
+    setInterval(() => { if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false); });
+    window.addEventListener('resize', () => { if (state.dock && state.open) render(); });
+    window.addEventListener('pagehide', save);
+    window.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); setOpen(!state.open); }
+      else if (e.key === 'Escape' && state.open && !docked()) setOpen(false);
+    }, true);
+    window.addEventListener('message', (e) => {       // toolbar button, relayed by bridge.js
+      if (e.source === window && e.origin === location.origin && e.data && e.data.source === 'timeline-for-claude' && e.data.type === 'toggle') setOpen(!state.open);
+    });
+    window.__claudeTimelineDiagnostics = diagnosticsText;
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  setInterval(() => {
-    if (ui && !ui.host.isConnected) document.documentElement.append(ui.host);
-    if (document.hidden) return;
-    const age = Date.now() - lastRefresh;
-    if (state.open ? age > 60000 : age > 180000) refresh(false);      // closed: only keeps the red count on the tab current
-    else if (state.open) render();                                    // keeps "5m" style times fresh
-  }, 30000);
-  setInterval(() => { if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false); });
-  window.addEventListener('resize', () => { if (state.dock && state.open) render(); });
-  window.addEventListener('pagehide', save);
-  window.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); setOpen(!state.open); }
-    else if (e.key === 'Escape' && state.open && !docked()) setOpen(false);
-  }, true);
-  window.addEventListener('message', (e) => {       // toolbar button, relayed by bridge.js
-    if (e.source === window && e.origin === location.origin && e.data && e.data.source === 'timeline-for-claude' && e.data.type === 'toggle') setOpen(!state.open);
-  });
-  window.__claudeTimelineDiagnostics = diagnosticsText;
 })();
