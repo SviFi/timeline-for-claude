@@ -10,3 +10,8 @@ if (!chrome.runtime.getManifest().update_url && chrome.runtime.id !== 'fbcefannl
     document.dispatchEvent(new CustomEvent('timeline-for-claude:local', { detail: chrome.runtime.id }));
   });
 }
+
+// The timeline script runs in the page, where Chrome's own language is not visible; it asks here.
+document.addEventListener('timeline-for-claude:which-language', () => {
+  document.dispatchEvent(new CustomEvent('timeline-for-claude:language', { detail: chrome.i18n.getUILanguage() }));
+});

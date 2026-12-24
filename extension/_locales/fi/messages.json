@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Timeline for Claude (epävirallinen)"
+  },
+  "summary": {
+    "message": "Claude-säikeesi yhdessä aikajärjestetyssä listassa: keskustelut, projektit, Cowork-tehtävät ja Code-istunnot. Epävirallinen."
+  },
+  "openTimeline": {
+    "message": "Avaa Clauden aikajana"
+  }
+}

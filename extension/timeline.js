@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.7.3
+/* Timeline for Claude (unofficial) 0.8.0
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -24,6 +24,15 @@
     return ids;
   }
   let isLocal = false;                          // set once at start
+  // bridge.js answers with the language Chrome's own menus use; the page's language is the fallback.
+  function browserLanguage() {
+    let lang = '';
+    const hear = (e) => { if (typeof e.detail === 'string') lang = e.detail; };
+    document.addEventListener('timeline-for-claude:language', hear);
+    try { document.dispatchEvent(new Event('timeline-for-claude:which-language')); } catch (e) { /* nobody answers */ }
+    document.removeEventListener('timeline-for-claude:language', hear);
+    return lang || navigator.language || 'en';
+  }
   // The copy loaded from a folder runs if there is one, so the copy being tested is the one on screen; otherwise the first copy.
   function inCharge() {
     const ids = localIds();
@@ -32,12 +41,100 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.7.3';
+  const VERSION = '0.8.0';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
   const STALE_AFTER = 14 * DAY;
   const DOCK_W = 430;
+
+  /* ---------- texts ---------- */
+
+  // English is the fallback. To add a language, add a block here and a folder in _locales (name, summary and toolbar tooltip).
+  const TEXT = {
+    en: {
+      open: 'Open timeline (Alt+T)', close: 'Close timeline (Alt+T)', closePanel: 'Close (Esc)',
+      threads: { one: '{n} thread', other: '{n} threads' },
+      all: 'All', needsYou: 'Needs you', unread: 'Unread', working: 'Working',
+      scheduledRuns: 'Scheduled runs', scheduledTitle: 'Also list scheduled runs',
+      search: 'Filter by title, project or type',
+      refresh: 'Refresh', updating: 'updating…', updated: 'updated {t}', savedCopy: 'saved copy',
+      dock: 'Dock to side', undock: 'Undock', dockTitle: 'Keep the timeline open beside the page', undockTitle: 'Show the timeline over the page again',
+      keys: '↑↓ move · Enter open · D done',
+      done: 'Done', undo: 'Undo', doneTitle: 'Mark done. Kept only in this list; nothing is sent to Claude. (D)', undoTitle: 'Remove your Done mark',
+      loading: 'Loading your threads…', noMatch: 'Nothing matches this filter.',
+      empty: 'No threads found. Press Refresh; if it stays empty, press Diagnostics and open an issue with the copied text.',
+      diagnostics: 'Diagnostics', diagnosticsTitle: 'Copy a short health report (counts only, no titles or messages)', copied: 'Copied',
+      now: 'now', minutes: '{n}m', hours: '{n}h', today: 'Today', yesterday: 'Yesterday',
+      untitled: 'Untitled', card: 'Card',
+      kind: { chat: 'Chat', project: 'Project', thread: 'Thread', cowork: 'Cowork', code: 'Code', scheduled: 'Scheduled' },
+      status: { attention: 'Needs you', unread: 'New reply you have not opened', working: 'Working now', resolved: 'Resolved', failed: 'Failed', done: 'Marked done by you', idle: '' },
+    },
+    fi: {
+      open: 'Avaa aikajana (Alt+T)', close: 'Sulje aikajana (Alt+T)', closePanel: 'Sulje (Esc)',
+      threads: { one: '{n} säie', other: '{n} säiettä' },
+      all: 'Kaikki', needsYou: 'Odottaa sinua', unread: 'Lukematta', working: 'Käynnissä',
+      scheduledRuns: 'Ajastetut ajot', scheduledTitle: 'Näytä myös ajastetut ajot',
+      search: 'Nimi, projekti tai tyyppi',
+      refresh: 'Päivitä', updating: 'päivitetään…', updated: 'päivitetty {t}', savedCopy: 'tallennettu kopio',
+      dock: 'Kiinnitä sivuun', undock: 'Irrota', dockTitle: 'Pidä aikajana auki sivun vieressä', undockTitle: 'Näytä aikajana taas sivun päällä',
+      keys: '↑↓ siirry · Enter avaa · D valmis',
+      done: 'Valmis', undo: 'Kumoa', doneTitle: 'Merkitse valmiiksi. Merkintä näkyy vain tässä listassa, eikä Claudelle lähetetä mitään. (D)', undoTitle: 'Poista valmis-merkintä',
+      loading: 'Ladataan säikeitäsi…', noMatch: 'Mikään ei vastaa tätä suodatinta.',
+      empty: 'Säikeitä ei löytynyt. Paina Päivitä. Jos lista pysyy tyhjänä, paina Diagnostiikka ja lähetä kopioitu teksti GitHubiin uutena issuena.',
+      diagnostics: 'Diagnostiikka', diagnosticsTitle: 'Kopioi lyhyt tilaraportti (vain lukumääriä, ei nimiä eikä viestejä)', copied: 'Kopioitu',
+      now: 'nyt', minutes: '{n} min', hours: '{n} t', today: 'Tänään', yesterday: 'Eilen',
+      untitled: 'Nimetön', card: 'Kortti',
+      kind: { chat: 'Keskustelu', project: 'Projekti', thread: 'Säie', cowork: 'Cowork', code: 'Code', scheduled: 'Ajastettu' },
+      status: { attention: 'Odottaa sinua', unread: 'Uusi vastaus, jota et ole avannut', working: 'Käynnissä nyt', resolved: 'Ratkaistu', failed: 'Epäonnistui', done: 'Merkitsit valmiiksi', idle: '' },
+    },
+    sv: {
+      open: 'Öppna tidslinjen (Alt+T)', close: 'Stäng tidslinjen (Alt+T)', closePanel: 'Stäng (Esc)',
+      threads: { one: '{n} tråd', other: '{n} trådar' },
+      all: 'Alla', needsYou: 'Väntar på dig', unread: 'Olästa', working: 'Pågår',
+      scheduledRuns: 'Schemalagda körningar', scheduledTitle: 'Visa även schemalagda körningar',
+      search: 'Filtrera på titel, projekt eller typ',
+      refresh: 'Uppdatera', updating: 'uppdaterar…', updated: 'uppdaterad {t}', savedCopy: 'sparad kopia',
+      dock: 'Docka vid sidan', undock: 'Lossa', dockTitle: 'Håll tidslinjen öppen bredvid sidan', undockTitle: 'Visa tidslinjen ovanpå sidan igen',
+      keys: '↑↓ flytta · Enter öppna · D klar',
+      done: 'Klar', undo: 'Ångra', doneTitle: 'Markera som klar. Sparas bara i den här listan, inget skickas till Claude. (D)', undoTitle: 'Ta bort din klarmarkering',
+      loading: 'Laddar dina trådar…', noMatch: 'Inget matchar filtret.',
+      empty: 'Inga trådar hittades. Tryck på Uppdatera. Om listan förblir tom, tryck på Diagnostik och skapa ett ärende på GitHub med den kopierade texten.',
+      diagnostics: 'Diagnostik', diagnosticsTitle: 'Kopiera en kort statusrapport (bara antal, inga titlar eller meddelanden)', copied: 'Kopierat',
+      now: 'nu', minutes: '{n} min', hours: '{n} tim', today: 'I dag', yesterday: 'I går',
+      untitled: 'Namnlös', card: 'Kort',
+      kind: { chat: 'Chatt', project: 'Projekt', thread: 'Tråd', cowork: 'Cowork', code: 'Code', scheduled: 'Schemalagd' },
+      status: { attention: 'Väntar på dig', unread: 'Nytt svar som du inte har öppnat', working: 'Pågår nu', resolved: 'Löst', failed: 'Misslyckades', done: 'Markerad som klar av dig', idle: '' },
+    },
+    ru: {
+      open: 'Открыть ленту (Alt+T)', close: 'Закрыть ленту (Alt+T)', closePanel: 'Закрыть (Esc)',
+      threads: { one: '{n} тред', few: '{n} треда', many: '{n} тредов', other: '{n} треда' },
+      all: 'Все', needsYou: 'Ждут вас', unread: 'Непрочитанные', working: 'В работе',
+      scheduledRuns: 'Запуски по расписанию', scheduledTitle: 'Показывать и запуски по расписанию',
+      search: 'Название, проект, тип',
+      refresh: 'Обновить', updating: 'обновляется…', updated: 'обновлено в {t}', savedCopy: 'сохранённая копия',
+      dock: 'Закрепить сбоку', undock: 'Открепить', dockTitle: 'Держать ленту открытой рядом со страницей', undockTitle: 'Снова показывать ленту поверх страницы',
+      keys: '↑↓ выбор · Enter открыть · D готово',
+      done: 'Готово', undo: 'Вернуть', doneTitle: 'Отметить как готовое. Отметка хранится только в этом списке, в Claude ничего не отправляется. (D)', undoTitle: 'Снять отметку «Готово»',
+      loading: 'Загружаем ваши треды…', noMatch: 'Под этот фильтр ничего не подходит.',
+      empty: 'Треды не найдены. Нажмите «Обновить». Если список останется пустым, нажмите «Диагностика» и создайте issue на GitHub со скопированным текстом.',
+      diagnostics: 'Диагностика', diagnosticsTitle: 'Скопировать короткий отчёт о работе (только количества, без названий и сообщений)', copied: 'Скопировано',
+      now: 'сейчас', minutes: '{n} мин', hours: '{n} ч', today: 'Сегодня', yesterday: 'Вчера',
+      untitled: 'Без названия', card: 'Карточка',
+      kind: { chat: 'Чат', project: 'Проект', thread: 'Тред', cowork: 'Cowork', code: 'Code', scheduled: 'Расписание' },
+      status: { attention: 'Ждёт вас', unread: 'Новый ответ, который вы не открывали', working: 'В работе', resolved: 'Решено', failed: 'Ошибка', done: 'Вы отметили как готовое', idle: '' },
+    },
+  };
+  let T = TEXT.en;
+  let dateLocale;                               // undefined: the browser's own format, as before
+  let plural = new Intl.PluralRules('en');
+  function setLanguage(tag) {
+    const code = String(tag).toLowerCase().split(/[-_]/)[0];
+    if (code === 'en' || !Object.hasOwn(TEXT, code)) return;
+    T = TEXT[code]; dateLocale = code; plural = new Intl.PluralRules(code);
+  }
+  const fill = (text, v) => text.replace(/\{\w\}/, v);
+  const threadCount = (n) => fill(T.threads[plural.select(n)] || T.threads.other, n);
 
   const items = new Map();      // id -> { id, title, t, kind, href, project, projectId, s, note }
   const projects = new Map();   // classic project uuid / new-style project id -> name
@@ -67,7 +164,7 @@
       const d = j.answers_decision && j.answers_decision.decision;
       const blk = j.input && Array.isArray(j.input.blocks) && j.input.blocks[0];
       const blkText = blk && (typeof blk.text === 'string' ? blk.text : blk.text && blk.text.text);
-      return (typeof j.text === 'string' && j.text) || (d && d.question) || blkText || 'Card';
+      return (typeof j.text === 'string' && j.text) || (d && d.question) || blkText || T.card;
     } catch (e) { return b; }
   }
 
@@ -143,7 +240,7 @@
     const p = x.project || null;
     if (p && p.uuid && p.name) projects.set(p.uuid, p.name);
     keep.add(x.uuid);
-    put({ id: x.uuid, title: x.name || 'Untitled', t, kind: 'chat', href: '/chat/' + x.uuid,
+    put({ id: x.uuid, title: x.name || T.untitled, t, kind: 'chat', href: '/chat/' + x.uuid,
       project: p ? p.name || '' : '', projectId: p ? p.uuid || '' : '',
       s: x.live_status === 'running' ? 'working' : unread ? 'unread' : 'idle', note: '' });
     return t;
@@ -186,7 +283,7 @@
       let href = '/code/project/' + ch.id + '?thread=' + m.id;
       try { if (m.thread_url) { const u = new URL(m.thread_url); if (u.origin === location.origin) href = u.pathname + u.search; } } catch (e) { /* keep default */ }
       keep.add(m.id); times.push(t);
-      put({ id: m.id, title: oneLine((bound && bound.title) || m.thread_preview || cardText(m.body), 90) || 'Thread', t, kind: 'thread', href, project: ch.name, projectId: ch.id, s, note: '' });
+      put({ id: m.id, title: oneLine((bound && bound.title) || m.thread_preview || cardText(m.body), 90) || T.kind.thread, t, kind: 'thread', href, project: ch.name, projectId: ch.id, s, note: '' });
     }
     if (times.length) reconcile('thread', ch.id, keep, reach(times, rows.length < 100));
     chanSeen.set(ch.id, ch.last_activity_at || '');
@@ -200,11 +297,11 @@
     for (const ch of rows) {
       if (!ch.id || ch.archived_at) continue;
       live.add(ch.id);
-      projects.set(ch.id, ch.name || 'Project');
+      projects.set(ch.id, ch.name || T.kind.project);
       if (ch.channel_session_id) hidden.add(ch.channel_session_id);
       if (ch.overview_session_id) hidden.add(ch.overview_session_id);
       const t = Math.max(ts(ch.last_message_at), ts(ch.last_activity_at)) || ts(ch.updated_at) || ts(ch.created_at);
-      put({ id: ch.id, title: ch.name || 'Project', t, kind: 'project', href: '/code/project/' + ch.id, project: '', projectId: ch.id, s: ch.has_unread ? 'unread' : 'idle', note: '' });
+      put({ id: ch.id, title: ch.name || T.kind.project, t, kind: 'project', href: '/code/project/' + ch.id, project: '', projectId: ch.id, s: ch.has_unread ? 'unread' : 'idle', note: '' });
       const mine = [...items.values()].filter((it) => it.kind === 'thread' && it.projectId === ch.id);
       const changed = chanSeen.get(ch.id) !== (ch.last_activity_at || '');
       if (changed || !chanSeen.has(ch.id) || mine.some((it) => it.s === 'working')) jobs.push(loadThreads(ch));
@@ -227,7 +324,7 @@
       keep.add(x.id); times.push(t);
       const s = sessionStatus(x, t, kind);
       const post = x.external_metadata && x.external_metadata.post_turn_summary;
-      put({ id: x.id, title: x.title || 'Untitled', t, kind,
+      put({ id: x.id, title: x.title || T.untitled, t, kind,
         href: kind === 'code' ? '/code/session_' + x.id.replace(/^[a-z]+_/, '') : '/cowork/' + x.id,
         project: '', projectId: x.chat_project_id || '', s,
         note: s === 'attention' || s === 'failed' ? cleanNote((post && post.status_detail) || x.status_line) : '' });
@@ -368,8 +465,8 @@ input{font:inherit;color:inherit;background:transparent;border:1px solid var(--l
 input:focus{border-color:var(--acc)}
 .list{flex:1;overflow:auto;border-top:1px solid var(--line)}
 .day{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--mut);font-size:11px;padding:8px 14px 4px;text-transform:uppercase;letter-spacing:.05em}
-a.row{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,160px) 66px 62px;gap:10px;align-items:center;padding:7px 14px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line);outline:none}
-.dock a.row{grid-template-columns:18px minmax(0,1fr) 58px}
+a.row{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,160px) 66px 68px;gap:10px;align-items:center;padding:7px 14px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line);outline:none}
+.dock a.row{grid-template-columns:18px minmax(0,1fr) 68px}
 a.row:hover,a.row:focus{background:var(--hov)}
 a.row.cur{box-shadow:inset 3px 0 0 var(--acc)}
 a.row.done .t{color:var(--mut)}
@@ -398,7 +495,7 @@ a.row:hover .tm,a.row:focus .tm{display:none}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 14px;border-top:1px solid var(--line);color:var(--mut);font-size:11px}
 .foot button{border:0;padding:2px 4px;color:var(--mut);font-size:11px}
 textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:inherit;background:var(--hov);border:1px solid var(--line);border-radius:7px}
-@media (max-width:620px){a.row{grid-template-columns:18px minmax(0,1fr) 58px}.p,.k{display:none}.sub{display:block}}
+@media (max-width:620px){a.row{grid-template-columns:18px minmax(0,1fr) 68px}.p,.k{display:none}.sub{display:block}}
 `;
 
   const h = (tag, props, ...kids) => {
@@ -413,23 +510,22 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     return e;
   };
 
-  const KIND = { chat: 'Chat', project: 'Project', thread: 'Thread', cowork: 'Cowork', code: 'Code', scheduled: 'Scheduled' };
-  const STATUS_TITLE = { attention: 'Needs you', unread: 'New reply you have not opened', working: 'Working now', resolved: 'Resolved', failed: 'Failed', done: 'Marked done by you', idle: '' };
+  const kindName = (it) => T.kind[it.kind] || it.kind;
 
   function when(t) {
     const d = Date.now() - t;
-    if (d < 60e3) return 'now';
-    if (d < 3600e3) return Math.floor(d / 60e3) + 'm';
+    if (d < 60e3) return T.now;
+    if (d < 3600e3) return fill(T.minutes, Math.floor(d / 60e3));
     const dt = new Date(t);
-    if (d < DAY && dt.getDate() === new Date().getDate()) return Math.floor(d / 3600e3) + 'h';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (d < DAY && dt.getDate() === new Date().getDate()) return fill(T.hours, Math.floor(d / 3600e3));
+    return dt.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' });
   }
   function dayLabel(t) {
     const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((start(new Date()) - start(new Date(t))) / DAY);
-    if (diff <= 0) return 'Today';
-    if (diff === 1) return 'Yesterday';
-    return new Date(t).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    if (diff <= 0) return T.today;
+    if (diff === 1) return T.yesterday;
+    return new Date(t).toLocaleDateString(dateLocale, { weekday: 'long', month: 'short', day: 'numeric' });
   }
   function isDark() {
     try {
@@ -473,7 +569,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
         const i = stops.indexOf(act);
         const next = stops[i + (e.key === 'ArrowDown' ? 1 : -1)];
         if (i !== -1 && next) { e.preventDefault(); next.focus(); }
-      } else if ((e.key === 'd' || e.key === 'D') && act.matches('a.row') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if ((/^d$/i.test(e.key) || (e.code === 'KeyD' && /[^\x00-\x7f]/.test(e.key))) && act.matches('a.row') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault(); toggleDone(act.dataset.id);
       }
     });
@@ -512,7 +608,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     const nWork = all.filter((it) => st(it) === 'working' && it.kind !== 'project').length;
     root.replaceChildren();
 
-    root.append(h('div', { class: 'tab', title: (state.open ? 'Close' : 'Open') + ' timeline (Alt+T)', onclick: () => setOpen(!state.open) },
+    root.append(h('div', { class: 'tab', title: state.open ? T.close : T.open, onclick: () => setOpen(!state.open) },
       nAttn ? h('span', { class: 'badge', text: String(nAttn) }) : null, 'Timeline', isLocal ? h('span', { class: 'loc', text: 'LOCAL' }) : null));
     if (!state.open) return;
 
@@ -521,12 +617,12 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
       if (state.filter === 'attention' && !needs(it)) return false;
       if (state.filter === 'unread' && st(it) !== 'unread') return false;
       if (state.filter === 'working' && st(it) !== 'working') return false;
-      if (q && !(it.title + ' ' + projectName(it) + ' ' + KIND[it.kind]).toLowerCase().includes(q)) return false;
+      if (q && !(it.title + ' ' + projectName(it) + ' ' + kindName(it) + ' ' + TEXT.en.kind[it.kind]).toLowerCase().includes(q)) return false;
       return true;
     }).slice(0, 300);
 
     const chip = (id, label, n) => h('button', { class: 'chip' + (state.filter === id ? ' on' : ''), text: label + (n ? ' ' + n : ''), onclick: () => { state.filter = id; render(); } });
-    const search = h('input', { type: 'search', placeholder: 'Filter by title, project or type', value: state.q });
+    const search = h('input', { type: 'search', placeholder: T.search, value: state.q });
     search.addEventListener('input', () => { state.q = search.value; clearTimeout(renderTimer); renderTimer = setTimeout(render, 120); });
 
     const list = h('div', { class: 'list' });
@@ -536,41 +632,41 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
       const d = dayLabel(it.t);
       if (d !== lastDay) { list.append(h('div', { class: 'day', text: d })); lastDay = d; }
       const e = eff.get(it.id);
-      const mark = h('span', { class: 'st ' + e.s, title: STATUS_TITLE[e.s] || '' });
+      const mark = h('span', { class: 'st ' + e.s, title: T.status[e.s] || '' });
       if (e.s === 'resolved' || e.s === 'done') mark.textContent = '✓';
       if (e.s === 'failed') mark.textContent = '!';
       const pn = projectName(it);
       const cell = h('div', { class: 'tt' },
         h('div', { class: 't', text: it.title }),
-        h('div', { class: 'sub', text: (pn ? pn + ' · ' : '') + (KIND[it.kind] || it.kind) }),
+        h('div', { class: 'sub', text: (pn ? pn + ' · ' : '') + kindName(it) }),
         it.note && e.s !== 'done' ? h('div', { class: 'n', text: it.note }) : null);
       const doneNow = e.s === 'done';
       const time = h('span', { class: 'w' }, h('span', { class: 'tm', text: when(it.t) }),
-        e.s === 'working' ? null : h('button', { class: 'dn', tabindex: '-1', text: doneNow ? 'Undo' : 'Done', title: doneNow ? 'Remove your Done mark' : 'Mark done. Kept only in this list; nothing is sent to Claude. (D)' }));
+        e.s === 'working' ? null : h('button', { class: 'dn', tabindex: '-1', text: doneNow ? T.undo : T.done, title: doneNow ? T.undoTitle : T.doneTitle }));
       list.append(h('a', { class: 'row' + (here === it.href ? ' cur' : '') + (doneNow ? ' done' : ''), href: it.href, 'data-id': it.id,
-        title: it.title + (it.note ? '\n' + it.note : '') + '\n' + new Date(it.t).toLocaleString() },
-        mark, cell, h('span', { class: 'p', text: pn }), h('span', { class: 'k', text: KIND[it.kind] || it.kind }), time));
+        title: it.title + (it.note ? '\n' + it.note : '') + '\n' + new Date(it.t).toLocaleString(dateLocale) },
+        mark, cell, h('span', { class: 'p', text: pn }), h('span', { class: 'k', text: kindName(it) }), time));
     }
-    if (!rows.length) list.append(h('div', { class: 'empty', text: refreshing ? 'Loading your threads…' : all.length ? 'Nothing matches this filter.' : 'No threads found. Press Refresh; if it stays empty, press Diagnostics and open an issue with the copied text.' }));
+    if (!rows.length) list.append(h('div', { class: 'empty', text: refreshing ? T.loading : all.length ? T.noMatch : T.empty }));
 
-    const upd = refreshing ? 'updating…' : lastRefresh ? 'updated ' + new Date(lastRefresh).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'saved copy';
-    const diagBtn = h('button', { text: 'Diagnostics', title: 'Copy a short health report (counts only, no titles or messages)', onclick: () => {
+    const upd = refreshing ? T.updating : lastRefresh ? fill(T.updated, new Date(lastRefresh).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })) : T.savedCopy;
+    const diagBtn = h('button', { text: T.diagnostics, title: T.diagnosticsTitle, onclick: () => {
       const text = diagnosticsText();
-      const ok = () => { diagBtn.textContent = 'Copied'; setTimeout(() => { diagBtn.textContent = 'Diagnostics'; }, 1500); };
+      const ok = () => { diagBtn.textContent = T.copied; setTimeout(() => { diagBtn.textContent = T.diagnostics; }, 1500); };
       const fallback = () => { const ta = h('textarea', { readonly: '' }); ta.value = text; root.querySelector('.panel').insertBefore(ta, root.querySelector('.list')); ta.select(); };
       try { navigator.clipboard.writeText(text).then(ok, fallback); } catch (err) { fallback(); }
     } });
 
     root.append(h('div', { class: 'panel' },
       h('div', { class: 'head' },
-        h('h1', null, 'Timeline', isLocal ? h('span', { class: 'loc', text: 'LOCAL ' + VERSION, title: 'This copy is loaded from a folder on this computer, not installed from the store' }) : null, h('small', { text: all.length + ' threads' })),
-        h('button', { text: 'Refresh', title: upd, onclick: () => refresh(true) }),
-        h('button', { class: state.dock ? '' : 'pri', text: state.dock ? 'Undock' : 'Dock to side', title: state.dock ? 'Show the timeline over the page again' : 'Keep the timeline open beside the page', onclick: () => { state.dock = !state.dock; save(); render(); } }),
-        h('button', { text: '✕', title: 'Close (Esc)', onclick: () => setOpen(false) })),
-      h('div', { class: 'bar' }, chip('all', 'All'), chip('attention', 'Needs you', nAttn), chip('unread', 'Unread', nUnread), chip('working', 'Working', nWork),
-        h('button', { class: 'chip opt' + (state.sched ? ' on' : ''), text: 'Scheduled runs', title: 'Also list scheduled runs', onclick: () => { state.sched = !state.sched; save(); render(); } }), search),
+        h('h1', null, 'Timeline', isLocal ? h('span', { class: 'loc', text: 'LOCAL ' + VERSION, title: 'This copy is loaded from a folder on this computer, not installed from the store' }) : null, h('small', { text: threadCount(all.length) })),
+        h('button', { text: T.refresh, title: upd, onclick: () => refresh(true) }),
+        h('button', { class: state.dock ? '' : 'pri', text: state.dock ? T.undock : T.dock, title: state.dock ? T.undockTitle : T.dockTitle, onclick: () => { state.dock = !state.dock; save(); render(); } }),
+        h('button', { text: '✕', title: T.closePanel, onclick: () => setOpen(false) })),
+      h('div', { class: 'bar' }, chip('all', T.all), chip('attention', T.needsYou, nAttn), chip('unread', T.unread, nUnread), chip('working', T.working, nWork),
+        h('button', { class: 'chip opt' + (state.sched ? ' on' : ''), text: T.scheduledRuns, title: T.scheduledTitle, onclick: () => { state.sched = !state.sched; save(); render(); } }), search),
       list,
-      h('div', { class: 'foot' }, h('span', { text: upd + ' · ↑↓ move · Enter open · D done' }), diagBtn)));
+      h('div', { class: 'foot' }, h('span', { text: upd + ' · ' + T.keys }), diagBtn)));
     root.querySelector('.list').scrollTop = scroll;
     if (focusInput) { const inp = root.querySelector('input'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
     else if (focusRow) { const r = [...root.querySelectorAll('a.row')].find((a) => a.dataset.id === focusRow); if (r) r.focus(); }
@@ -580,6 +676,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
 
   const start = () => setTimeout(() => {
     if (!inCharge()) return;                        // another copy of this add-on runs on this page
+    setLanguage(browserLanguage());
     load();
     listen();
     mount();

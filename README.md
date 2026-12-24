@@ -23,6 +23,7 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 - **Filters.** Needs you, Unread, Working, a text filter, and a switch to include scheduled runs.
 - **Toolbar button.** Click the add-on's icon in the browser toolbar to toggle the panel. On any other site, it opens claude.ai with the timeline showing.
 - **Keyboard.** Alt+T toggles the panel, arrow keys move, Enter opens, D marks done.
+- **Languages.** English, Finnish, Swedish and Russian. It follows Chrome's own language, with English for all others.
 
 ![Docked beside the page](docs/docked.png)
 

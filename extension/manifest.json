@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Timeline for Claude (unofficial)",
-  "version": "0.7.3",
-  "description": "One chronological list of all your Claude threads: chats, projects, Cowork tasks and Code sessions. Unofficial add-on.",
+  "default_locale": "en",
+  "name": "__MSG_name__",
+  "version": "0.8.0",
+  "description": "__MSG_summary__",
   "homepage_url": "https://github.com/SviFi/timeline-for-claude",
   "content_scripts": [
     {
@@ -40,7 +41,7 @@
   },
   "author": "Vitaly Stockman (SviFi)",
   "action": {
-    "default_title": "Open the Claude timeline",
+    "default_title": "__MSG_openTimeline__",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

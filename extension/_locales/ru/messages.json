@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Timeline for Claude (неофициальное)"
+  },
+  "summary": {
+    "message": "Ваши треды Claude в одном хронологическом списке: чаты, проекты, задачи Cowork и сессии Code. Неофициальное расширение."
+  },
+  "openTimeline": {
+    "message": "Открыть ленту Claude"
+  }
+}

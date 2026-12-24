@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Timeline for Claude (inofficiellt)"
+  },
+  "summary": {
+    "message": "Dina Claude-trådar i en kronologisk lista: chattar, projekt, Cowork-uppgifter och Code-sessioner. Inofficiellt tillägg."
+  },
+  "openTimeline": {
+    "message": "Öppna Claude-tidslinjen"
+  }
+}

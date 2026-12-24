@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Timeline for Claude (unofficial)"
+  },
+  "summary": {
+    "message": "One chronological list of your Claude threads: chats, projects, Cowork tasks and Code sessions. Unofficial add-on."
+  },
+  "openTimeline": {
+    "message": "Open the Claude timeline"
+  }
+}
