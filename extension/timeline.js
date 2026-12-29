@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.8.1
+/* Timeline for Claude (unofficial) 0.8.2
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -41,12 +41,15 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.8.1';
+  const VERSION = '0.8.2';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
   const STALE_AFTER = 14 * DAY;
-  const DOCK_W = 430;
+  const DOCK_W = 430;         // docked panel: usual width, narrowest, room always left for the page
+  const DOCK_MIN = 340;
+  const PAGE_MIN = 470;
+  const WIDE = 620;           // from this width on, rows show project and type in columns
 
   /* ---------- texts ---------- */
 
@@ -59,7 +62,7 @@
       scheduledRuns: 'Scheduled runs', scheduledTitle: 'Also list scheduled runs',
       search: 'Filter by title, project or type',
       refresh: 'Refresh', updating: 'updating…', updated: 'updated {t}', savedCopy: 'saved copy',
-      dock: 'Dock to side', undock: 'Undock', dockTitle: 'Keep the timeline open beside the page', undockTitle: 'Show the timeline over the page again',
+      dock: 'Dock to side', undock: 'Undock', dockTitle: 'Keep the timeline open beside the page', undockTitle: 'Show the timeline over the page again', gripTitle: 'Drag to change the width, double-click to reset',
       keys: '↑↓ move · Enter open · D done',
       done: 'Done', undo: 'Undo', doneTitle: 'Mark done. Kept only in this list; nothing is sent to Claude. (D)', undoTitle: 'Remove your Done mark',
       loading: 'Loading your threads…', noMatch: 'Nothing matches this filter.',
@@ -77,7 +80,7 @@
       scheduledRuns: 'Ajastetut ajot', scheduledTitle: 'Näytä myös ajastetut ajot',
       search: 'Nimi, projekti tai tyyppi',
       refresh: 'Päivitä', updating: 'päivitetään…', updated: 'päivitetty {t}', savedCopy: 'tallennettu kopio',
-      dock: 'Kiinnitä sivuun', undock: 'Irrota', dockTitle: 'Pidä aikajana auki sivun vieressä', undockTitle: 'Näytä aikajana taas sivun päällä',
+      dock: 'Kiinnitä sivuun', undock: 'Irrota', dockTitle: 'Pidä aikajana auki sivun vieressä', undockTitle: 'Näytä aikajana taas sivun päällä', gripTitle: 'Muuta leveyttä vetämällä, palauta kaksoisnapsauttamalla',
       keys: '↑↓ siirry · Enter avaa · D valmis',
       done: 'Valmis', undo: 'Kumoa', doneTitle: 'Merkitse valmiiksi. Merkintä näkyy vain tässä listassa, eikä Claudelle lähetetä mitään. (D)', undoTitle: 'Poista valmis-merkintä',
       loading: 'Ladataan säikeitäsi…', noMatch: 'Mikään ei vastaa tätä suodatinta.',
@@ -95,7 +98,7 @@
       scheduledRuns: 'Schemalagda körningar', scheduledTitle: 'Visa även schemalagda körningar',
       search: 'Filtrera på titel, projekt eller typ',
       refresh: 'Uppdatera', updating: 'uppdaterar…', updated: 'uppdaterad {t}', savedCopy: 'sparad kopia',
-      dock: 'Docka vid sidan', undock: 'Lossa', dockTitle: 'Håll tidslinjen öppen bredvid sidan', undockTitle: 'Visa tidslinjen ovanpå sidan igen',
+      dock: 'Docka vid sidan', undock: 'Lossa', dockTitle: 'Håll tidslinjen öppen bredvid sidan', undockTitle: 'Visa tidslinjen ovanpå sidan igen', gripTitle: 'Dra för att ändra bredden, dubbelklicka för att återställa',
       keys: '↑↓ flytta · Enter öppna · D klar',
       done: 'Klar', undo: 'Ångra', doneTitle: 'Markera som klar. Sparas bara i den här listan, inget skickas till Claude. (D)', undoTitle: 'Ta bort din klarmarkering',
       loading: 'Laddar dina trådar…', noMatch: 'Inget matchar filtret.',
@@ -113,7 +116,7 @@
       scheduledRuns: 'Запуски по расписанию', scheduledTitle: 'Показывать и запуски по расписанию',
       search: 'Название, проект, тип',
       refresh: 'Обновить', updating: 'обновляется…', updated: 'обновлено в {t}', savedCopy: 'сохранённая копия',
-      dock: 'Закрепить сбоку', undock: 'Открепить', dockTitle: 'Держать ленту открытой рядом со страницей', undockTitle: 'Снова показывать ленту поверх страницы',
+      dock: 'Закрепить сбоку', undock: 'Открепить', dockTitle: 'Держать ленту открытой рядом со страницей', undockTitle: 'Снова показывать ленту поверх страницы', gripTitle: 'Потяните, чтобы изменить ширину; двойной щелчок вернёт обычную',
       keys: '↑↓ выбор · Enter открыть · D готово',
       done: 'Готово', undo: 'Вернуть', doneTitle: 'Отметить как готовое. Отметка хранится только в этом списке, в Claude ничего не отправляется. (D)', undoTitle: 'Снять отметку «Готово»',
       loading: 'Загружаем ваши треды…', noMatch: 'Под этот фильтр ничего не подходит.',
@@ -149,7 +152,7 @@
   let refreshing = false;
   let ui = null;
   let lastLoc = '';
-  const state = { open: false, filter: 'all', q: '', sched: false, dock: false };
+  const state = { open: false, filter: 'all', q: '', sched: false, dock: false, dockW: DOCK_W };
 
   const origFetch = window.fetch.bind(window);
   const ts = (v) => { const t = typeof v === 'string' ? Date.parse(v) : 0; return isNaN(t) ? 0 : t; };
@@ -376,7 +379,7 @@
       const list = [...items.values()].sort((a, b) => b.t - a.t).slice(0, MAX_ITEMS);
       for (const id of [...done.keys()]) if (!items.has(id)) done.delete(id);
       localStorage.setItem(LS_KEY, JSON.stringify({ items: list, projects: [...projects], hidden: [...hidden].slice(-800), chanSeen: [...chanSeen],
-        done: [...done], sched: state.sched, dock: state.dock, open: state.dock && state.open }));
+        done: [...done], sched: state.sched, dock: state.dock, dockW: state.dockW, open: state.dock && state.open }));
       localStorage.removeItem('claudeTimeline.v1');
     } catch (e) { /* storage full or blocked: keep working in memory */ }
   }
@@ -389,7 +392,7 @@
       for (const id of d.hidden || []) hidden.add(id);
       for (const [k, v] of d.chanSeen || []) chanSeen.set(k, v);
       for (const [k, v] of d.done || []) done.set(k, v);
-      state.sched = !!d.sched; state.dock = !!d.dock; state.open = !!(d.dock && d.open);
+      state.sched = !!d.sched; state.dock = !!d.dock; state.dockW = +d.dockW || DOCK_W; state.open = !!(d.dock && d.open);
     } catch (e) { /* start empty */ }
   }
 
@@ -545,14 +548,14 @@
 
     // A transform on the body makes it the box for fixed elements. That only works while the page itself does not scroll
     // (the app scrolls inside its own columns); on a scrolling page they would scroll away, so there it stays off.
+    const rules = (inside, px) => 'html{margin-right:' + px + 'px!important' + (inside ? ';overflow:hidden!important' : '') + '}'
+      + (inside ? 'body{transform:translate(0)!important;min-height:100vh!important}' : '')
+      + 'dialog:modal{right:' + px + 'px!important}';
     function contain() {
-      const rules = (inside) => 'html{margin-right:' + room + 'px!important' + (inside ? ';overflow:hidden!important' : '') + '}'
-        + (inside ? 'body{transform:translate(0)!important;min-height:100vh!important}' : '')
-        + 'dialog:modal{right:' + room + 'px!important}';
-      sheet.replaceSync(rules(false));
+      sheet.replaceSync(rules(false, room));
       const flow = [root, document.body].map((e) => getComputedStyle(e).overflowY).find((v) => v !== 'visible');   // what the window itself does
       contained = root.scrollHeight <= window.innerHeight + 1 || (/hidden|clip/.test(flow || '') && !window.scrollY);
-      if (contained) sheet.replaceSync(rules(true));
+      if (contained) sheet.replaceSync(rules(true, room));
       lastPath = location.pathname;
     }
     const announce = () => {
@@ -580,6 +583,8 @@
       tellWatchers();
       announce();
     }
+    // While the border is dragged only the page's box moves; reserve() corrects everything else on release.
+    const follow = (px) => { if (room) sheet.replaceSync(rules(contained, px)); };
     // While docked: styles that load later, and pages that scroll.
     function keepUp() {
       if (!room) return;
@@ -590,7 +595,7 @@
     document.addEventListener('load', (e) => { if (room && e.target && /^(LINK|STYLE)$/.test(e.target.tagName)) keepUp(); }, true);
     window.addEventListener('resize', (e) => { if (room && e.isTrusted) contain(); });
 
-    return { realWidth, reserve, keepUp, report: () => ({ room, contained, corrected: undo.size, ...counts }) };
+    return { realWidth, reserve, follow, keepUp, report: () => ({ room, contained, corrected: undo.size, ...counts }) };
   })();
 
   /* ---------- the panel ---------- */
@@ -608,9 +613,15 @@
 .tab .loc{margin:0;padding:5px 1px}
 .badge{writing-mode:horizontal-tb;background:#d43c33;color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11px;font-weight:600;padding:0 5px}
 .panel{position:fixed;top:0;right:0;height:100vh;width:min(760px,100vw);z-index:2147483001;background:var(--bg);color:var(--fg);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;font-size:13px}
-.dock .panel{width:${DOCK_W}px;box-shadow:none}
+.dock .panel{width:var(--dock);box-shadow:none}
+.grip{position:fixed;top:0;right:calc(var(--dock) - 4px);width:8px;height:100vh;z-index:2147483002;cursor:col-resize;touch-action:none;display:none}
+.grip.on{display:block}
+.grip::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:3px;background:#d97757;opacity:0;transition:opacity .15s}
+.grip:hover::after,.grip.drag::after{opacity:1}
 .head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}
 .head h1{font-size:15px;font-weight:600;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tight .head{flex-wrap:wrap}
+.tight .head h1{flex:1 0 100%}
 .head small{color:var(--mut);font-weight:400;font-size:11px;margin-left:8px}
 button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:4px 9px;cursor:pointer}
 button:hover{background:var(--hov)}
@@ -626,7 +637,7 @@ input:focus{border-color:var(--acc)}
 .list{flex:1;overflow:auto;border-top:1px solid var(--line)}
 .day{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--mut);font-size:11px;padding:8px 14px 4px;text-transform:uppercase;letter-spacing:.05em}
 a.row{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,160px) 66px 68px;gap:10px;align-items:center;padding:7px 14px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line);outline:none}
-.dock a.row{grid-template-columns:18px minmax(0,1fr) 68px}
+.slim a.row{grid-template-columns:18px minmax(0,1fr) 68px}
 a.row:hover,a.row:focus{background:var(--hov)}
 a.row.cur{box-shadow:inset 3px 0 0 var(--acc)}
 a.row.done .t{color:var(--mut)}
@@ -634,8 +645,8 @@ a.row.done .t{color:var(--mut)}
 .t,.n,.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .n,.sub{color:var(--mut);font-size:11.5px;margin-top:1px}
 .sub{display:none}
-.dock .sub{display:block}
-.dock .p,.dock .k{display:none}
+.slim .sub{display:block}
+.slim .p,.slim .k{display:none}
 .p{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .k{font-size:10.5px;background:var(--chip);border-radius:5px;padding:2px 0;text-align:center;color:var(--mut)}
 .w{color:var(--mut);font-size:12px;text-align:right;white-space:nowrap}
@@ -697,7 +708,38 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
 
   // Docked: the panel sits beside the app instead of over it, and stays open while you jump between threads.
   const docked = () => state.dock && state.open && page.realWidth() >= 900;
-  const applyDock = () => page.reserve(docked() ? DOCK_W : 0);
+  let dragW = 0;                    // width while the border is being dragged
+  const fitDock = (w) => Math.round(Math.max(DOCK_MIN, Math.min(w, page.realWidth() - PAGE_MIN)));
+  function applyDock() {
+    const on = docked(), w = fitDock(dragW || state.dockW);
+    ui.host.style.setProperty('--dock', w + 'px');
+    ui.grip.classList.toggle('on', on);
+    ui.root.className = 'root' + (isDark() ? ' dark' : '') + (on ? ' dock' + (w < WIDE ? ' slim' : '') + (w < DOCK_W ? ' tight' : '') : '') + (state.open ? ' open' : '');
+    if (dragW && on) page.follow(w); else page.reserve(on ? w : 0);
+  }
+  // The docked panel's left border. It lives outside the panel's root, which is rebuilt while a drag may be going on.
+  function makeGrip() {
+    const grip = h('div', { class: 'grip', title: T.gripTitle });
+    let x0 = 0, w0 = 0;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();       // an open dialog must not take this for a click outside it
+      x0 = e.clientX; w0 = fitDock(state.dockW);
+      grip.setPointerCapture(e.pointerId); grip.classList.add('drag');
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!grip.classList.contains('drag') || (e.clientX === x0 && !dragW)) return;
+      dragW = fitDock(w0 + x0 - e.clientX);
+      applyDock();
+    });
+    grip.addEventListener('lostpointercapture', () => {   // released, or the drag was interrupted
+      grip.classList.remove('drag');
+      if (dragW) { state.dockW = dragW; dragW = 0; save(); }
+      applyDock();
+    });
+    grip.addEventListener('dblclick', () => { state.dockW = DOCK_W; save(); applyDock(); });
+    return grip;
+  }
 
   function mount() {
     if (ui) { if (!ui.host.isConnected) document.documentElement.append(ui.host); return; }
@@ -705,8 +747,9 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     const shadow = host.attachShadow({ mode: 'open' });
     try { const sheet = new CSSStyleSheet(); sheet.replaceSync(CSS); shadow.adoptedStyleSheets = [sheet]; } catch (e) { /* unstyled but usable */ }
     const root = h('div', { class: 'root' });
-    shadow.append(root);
-    ui = { host, root, shadow };
+    const grip = makeGrip();
+    shadow.append(root, grip);
+    ui = { host, root, shadow, grip };
     // one set of listeners for the whole panel
     root.addEventListener('click', (e) => {
       const dn = e.target.closest && e.target.closest('.dn');
@@ -752,7 +795,6 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     const focusRow = act && act.matches && act.matches('a.row') ? act.dataset.id : '';
     const scroll = (root.querySelector('.list') || {}).scrollTop || 0;
     applyDock();
-    root.className = 'root' + (isDark() ? ' dark' : '') + (docked() ? ' dock' : '') + (state.open ? ' open' : '');
     lastLoc = location.href;
     const all = visible();
     const eff = effective(all);
