@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.8.3
+/* Timeline for Claude (unofficial) 0.8.4
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -41,7 +41,7 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.8.3';
+  const VERSION = '0.8.4';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
@@ -902,9 +902,13 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
       else if (e.key === 'Escape' && state.open && !docked()) setOpen(false);
     }, true);
     window.addEventListener('message', (e) => {       // toolbar button, relayed by bridge.js
-      if (e.source === window && e.origin === location.origin && e.data && e.data.source === 'timeline-for-claude' && e.data.type === 'toggle') setOpen(!state.open);
+      if (e.source === window && e.origin === location.origin && e.data && e.data.source === 'timeline-for-claude') {
+        if (e.data.type === 'toggle') setOpen(!state.open);
+        else if (e.data.type === 'open' && !state.open) setOpen(true);
+      }
     });
     window.__claudeTimelineDiagnostics = diagnosticsText;
+    document.dispatchEvent(new Event('timeline-for-claude:ready'));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
