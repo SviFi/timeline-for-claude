@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.8.2
+/* Timeline for Claude (unofficial) 0.8.3
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -41,14 +41,16 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.8.2';
+  const VERSION = '0.8.3';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
   const STALE_AFTER = 14 * DAY;
-  const DOCK_W = 430;         // docked panel: usual width, narrowest, room always left for the page
-  const DOCK_MIN = 340;
-  const PAGE_MIN = 470;
+  const DOCK_W = 430;         // usual width of the panel docked beside the page
+  const OPEN_W = 760;         // and open over it
+  const MIN_W = 340;
+  const PAGE_MIN = 470;       // docked: room always left for the page
+  const TAB_ROOM = 40;        // undocked: room for the Timeline tab at the panel's edge
   const WIDE = 620;           // from this width on, rows show project and type in columns
 
   /* ---------- texts ---------- */
@@ -152,7 +154,7 @@
   let refreshing = false;
   let ui = null;
   let lastLoc = '';
-  const state = { open: false, filter: 'all', q: '', sched: false, dock: false, dockW: DOCK_W };
+  const state = { open: false, filter: 'all', q: '', sched: false, dock: false, dockW: DOCK_W, openW: OPEN_W };
 
   const origFetch = window.fetch.bind(window);
   const ts = (v) => { const t = typeof v === 'string' ? Date.parse(v) : 0; return isNaN(t) ? 0 : t; };
@@ -379,7 +381,7 @@
       const list = [...items.values()].sort((a, b) => b.t - a.t).slice(0, MAX_ITEMS);
       for (const id of [...done.keys()]) if (!items.has(id)) done.delete(id);
       localStorage.setItem(LS_KEY, JSON.stringify({ items: list, projects: [...projects], hidden: [...hidden].slice(-800), chanSeen: [...chanSeen],
-        done: [...done], sched: state.sched, dock: state.dock, dockW: state.dockW, open: state.dock && state.open }));
+        done: [...done], sched: state.sched, dock: state.dock, dockW: state.dockW, openW: state.openW, open: state.dock && state.open }));
       localStorage.removeItem('claudeTimeline.v1');
     } catch (e) { /* storage full or blocked: keep working in memory */ }
   }
@@ -392,7 +394,7 @@
       for (const id of d.hidden || []) hidden.add(id);
       for (const [k, v] of d.chanSeen || []) chanSeen.set(k, v);
       for (const [k, v] of d.done || []) done.set(k, v);
-      state.sched = !!d.sched; state.dock = !!d.dock; state.dockW = +d.dockW || DOCK_W; state.open = !!(d.dock && d.open);
+      state.sched = !!d.sched; state.dock = !!d.dock; state.dockW = +d.dockW || DOCK_W; state.openW = +d.openW || OPEN_W; state.open = !!(d.dock && d.open);
     } catch (e) { /* start empty */ }
   }
 
@@ -607,14 +609,14 @@
 .root.dark{--bg:#1f1e1d;--fg:#f0eee6;--mut:#a3a199;--line:#3a3936;--hov:#2b2a27;--chip:#33322e;--acc:#d97757}
 .tab{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;background:var(--bg);color:var(--fg);border:1px solid var(--mut);border-right:0;border-left:4px solid var(--acc);border-radius:10px 0 0 10px;padding:18px 8px;cursor:pointer;font-size:14px;font-weight:600;writing-mode:vertical-rl;letter-spacing:.05em;display:flex;align-items:center;gap:8px;box-shadow:-3px 3px 14px rgba(0,0,0,.22)}
 .tab:hover{background:var(--hov)}
-.open .tab{right:min(760px,calc(100vw - 40px));z-index:2147483002;box-shadow:-3px 3px 10px rgba(0,0,0,.18)}
+.open .tab{right:var(--w);z-index:2147483002;box-shadow:-3px 3px 10px rgba(0,0,0,.18)}
 .open.dock .tab{display:none}
 .loc{background:#1f6feb;color:#fff;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 5px;margin-left:8px;vertical-align:middle}
 .tab .loc{margin:0;padding:5px 1px}
 .badge{writing-mode:horizontal-tb;background:#d43c33;color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11px;font-weight:600;padding:0 5px}
-.panel{position:fixed;top:0;right:0;height:100vh;width:min(760px,100vw);z-index:2147483001;background:var(--bg);color:var(--fg);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;font-size:13px}
-.dock .panel{width:var(--dock);box-shadow:none}
-.grip{position:fixed;top:0;right:calc(var(--dock) - 4px);width:8px;height:100vh;z-index:2147483002;cursor:col-resize;touch-action:none;display:none}
+.panel{position:fixed;top:0;right:0;height:100vh;width:var(--w);z-index:2147483001;background:var(--bg);color:var(--fg);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(0,0,0,.25);display:flex;flex-direction:column;font-size:13px}
+.dock .panel{box-shadow:none}
+.grip{position:fixed;top:0;right:calc(var(--w) - 4px);width:8px;height:100vh;z-index:2147483002;cursor:col-resize;touch-action:none;display:none}
 .grip.on{display:block}
 .grip::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:3px;background:#d97757;opacity:0;transition:opacity .15s}
 .grip:hover::after,.grip.drag::after{opacity:1}
@@ -666,7 +668,6 @@ a.row:hover .tm,a.row:focus .tm{display:none}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 14px;border-top:1px solid var(--line);color:var(--mut);font-size:11px}
 .foot button{border:0;padding:2px 4px;color:var(--mut);font-size:11px}
 textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:inherit;background:var(--hov);border:1px solid var(--line);border-radius:7px}
-@media (max-width:620px){a.row{grid-template-columns:18px minmax(0,1fr) 68px}.p,.k{display:none}.sub{display:block}}
 `;
 
   const h = (tag, props, ...kids) => {
@@ -709,35 +710,36 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
   // Docked: the panel sits beside the app instead of over it, and stays open while you jump between threads.
   const docked = () => state.dock && state.open && page.realWidth() >= 900;
   let dragW = 0;                    // width while the border is being dragged
-  const fitDock = (w) => Math.round(Math.max(DOCK_MIN, Math.min(w, page.realWidth() - PAGE_MIN)));
-  function applyDock() {
-    const on = docked(), w = fitDock(dragW || state.dockW);
-    ui.host.style.setProperty('--dock', w + 'px');
-    ui.grip.classList.toggle('on', on);
-    ui.root.className = 'root' + (isDark() ? ' dark' : '') + (on ? ' dock' + (w < WIDE ? ' slim' : '') + (w < DOCK_W ? ' tight' : '') : '') + (state.open ? ' open' : '');
+  const widthKey = () => docked() ? 'dockW' : 'openW';   // each state remembers its own width
+  const fit = (w) => { const room = page.realWidth(); return Math.round(docked() ? Math.max(MIN_W, Math.min(w, room - PAGE_MIN)) : Math.min(Math.max(MIN_W, w), room - TAB_ROOM)); };
+  function applyWidth() {
+    const on = docked(), w = fit(dragW || state[widthKey()]);
+    ui.host.style.setProperty('--w', w + 'px');
+    ui.grip.classList.toggle('on', state.open);
+    ui.root.className = 'root' + (isDark() ? ' dark' : '') + (on ? ' dock' : '') + (w < WIDE ? ' slim' : '') + (w < DOCK_W ? ' tight' : '') + (state.open ? ' open' : '');
     if (dragW && on) page.follow(w); else page.reserve(on ? w : 0);
   }
-  // The docked panel's left border. It lives outside the panel's root, which is rebuilt while a drag may be going on.
+  // The panel's left border. It lives outside the panel's root, which is rebuilt while a drag may be going on.
   function makeGrip() {
     const grip = h('div', { class: 'grip', title: T.gripTitle });
     let x0 = 0, w0 = 0;
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();       // an open dialog must not take this for a click outside it
-      x0 = e.clientX; w0 = fitDock(state.dockW);
+      x0 = e.clientX; w0 = fit(state[widthKey()]);
       grip.setPointerCapture(e.pointerId); grip.classList.add('drag');
     });
     grip.addEventListener('pointermove', (e) => {
       if (!grip.classList.contains('drag') || (e.clientX === x0 && !dragW)) return;
-      dragW = fitDock(w0 + x0 - e.clientX);
-      applyDock();
+      dragW = fit(w0 + x0 - e.clientX);
+      applyWidth();
     });
     grip.addEventListener('lostpointercapture', () => {   // released, or the drag was interrupted
       grip.classList.remove('drag');
-      if (dragW) { state.dockW = dragW; dragW = 0; save(); }
-      applyDock();
+      if (dragW) { state[widthKey()] = dragW; dragW = 0; save(); }
+      applyWidth();
     });
-    grip.addEventListener('dblclick', () => { state.dockW = DOCK_W; save(); applyDock(); });
+    grip.addEventListener('dblclick', () => { state[widthKey()] = docked() ? DOCK_W : OPEN_W; save(); applyWidth(); });
     return grip;
   }
 
@@ -794,7 +796,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     const focusInput = !!act && act.tagName === 'INPUT';
     const focusRow = act && act.matches && act.matches('a.row') ? act.dataset.id : '';
     const scroll = (root.querySelector('.list') || {}).scrollTop || 0;
-    applyDock();
+    applyWidth();
     lastLoc = location.href;
     const all = visible();
     const eff = effective(all);
@@ -893,7 +895,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
     }, 30000);
     setInterval(() => { page.keepUp(); if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false); });
-    window.addEventListener('resize', () => { if (state.dock && state.open) render(); });
+    window.addEventListener('resize', () => { if (state.open) render(); });
     window.addEventListener('pagehide', save);
     window.addEventListener('keydown', (e) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); setOpen(!state.open); }

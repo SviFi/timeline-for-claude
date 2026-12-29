@@ -18,7 +18,8 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 - **Status at a glance.** Red: waiting for your input. Blue dot: a reply you have not opened. Spinner: working now. Green check: resolved thread.
 - **What it is waiting for.** A waiting Cowork or Code session shows the reason on a second line.
 - **Instant jump.** Click a row to switch threads inside the app, without a page reload. Ctrl+click opens a new tab.
-- **Dock to side.** Keep the timeline open beside the page as a permanent navigator. Claude's page, dialogs and menus fit themselves into the space that is left. Drag the panel's left border to change its width; double-click it to reset.
+- **Dock to side.** Keep the timeline open beside the page as a permanent navigator. Claude's page, dialogs and menus fit themselves into the space that is left.
+- **Your width.** Drag the panel's left border, docked or not; double-click it to reset. Each state remembers its own width.
 - **Done marks.** Mark a row done to clear it from your to-do counts. The mark lives only in your browser; nothing is sent and no tokens are used. It clears itself when the thread gets new activity.
 - **Filters.** Needs you, Unread, Working, a text filter, and a switch to include scheduled runs.
 - **Toolbar button.** Click the add-on's icon in the browser toolbar to toggle the panel. On any other site, it opens claude.ai with the timeline showing.
