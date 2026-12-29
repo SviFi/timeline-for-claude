@@ -22,7 +22,7 @@ This browser add-on puts all of them in one list ordered by one rule only: last 
 - **Your width.** Drag the panel's left border, docked or not; double-click it to reset. Each state remembers its own width.
 - **Done marks.** Mark a row done to clear it from your to-do counts. The mark lives only in your browser; nothing is sent and no tokens are used. It clears itself when the thread gets new activity.
 - **Filters.** Needs you, Unread, Working, a text filter, and a switch to include scheduled runs.
-- **Toolbar button.** Click the add-on's icon in the browser toolbar to toggle the panel. On any other site, it opens claude.ai with the timeline showing.
+- **Toolbar button.** Click the add-on's icon in the browser toolbar to toggle the panel. The page stays on the chat you are in. On any other site, it opens claude.ai with the timeline showing.
 - **Keyboard.** Alt+T toggles the panel, arrow keys move, Enter opens, D marks done.
 - **Languages.** English, Finnish, Swedish and Russian. It follows Chrome's own language, with English for all others.
 
@@ -45,7 +45,7 @@ Tested in Chrome. Other Chromium browsers (Edge, Brave, Vivaldi, Opera, Arc) sho
 
 ## How it works, and what it does not do
 
-- It runs only on `https://claude.ai/*` and asks for no other browser permissions.
+- It runs only on `https://claude.ai/*`. Its two permissions, `activeTab` and `scripting`, apply only to the tab where you click the toolbar button: they let the timeline open on a claude.ai page that was already open when the add-on was installed or updated, without reloading it.
 - It reads the same thread lists the web app itself loads, using your existing signed-in session.
 - It only reads. It never sends a message, changes a thread, or archives anything.
 - Nothing leaves your browser: no analytics, no external requests. The list is cached in the page's local storage so it appears instantly. See [PRIVACY.md](PRIVACY.md).

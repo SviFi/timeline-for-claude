@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.8.4
+/* Timeline for Claude (unofficial) 0.8.5
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -41,7 +41,7 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.8.4';
+  const VERSION = '0.8.5';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
