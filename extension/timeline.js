@@ -1,4 +1,4 @@
-/* Timeline for Claude (unofficial) 0.8.0
+/* Timeline for Claude (unofficial) 0.8.1
  * https://github.com/SviFi/timeline-for-claude · MIT licence · not affiliated with Anthropic
  * One strictly chronological list of every thread, whatever project or section it lives in.
  * Read-only towards Claude: it only lists threads and opens them. Nothing is sent anywhere outside claude.ai.
@@ -41,7 +41,7 @@
     return (local < 0 ? 0 : local) === MY_SLOT;
   }
 
-  const VERSION = '0.8.0';
+  const VERSION = '0.8.1';
   const LS_KEY = 'claudeTimeline.v2';
   const MAX_ITEMS = 500;
   const DAY = 864e5;
@@ -430,8 +430,168 @@
     const all = visible(), eff = effective(all), byKind = {}, byStatus = {};
     for (const it of all) { byKind[it.kind] = (byKind[it.kind] || 0) + 1; const s = eff.get(it.id).s; byStatus[s] = (byStatus[s] || 0) + 1; }
     return JSON.stringify({ tool: 'Timeline for Claude ' + VERSION + (isLocal ? ' (local copy)' : ''), at: new Date().toISOString(), rows: all.length, byKind, byStatus,
-      hiddenDuplicates: hidden.size, doneMarks: done.size, headers: codeHeaders ? Object.keys(codeHeaders).length : 0, sources }, null, 1);
+      hiddenDuplicates: hidden.size, doneMarks: done.size, dock: page.report(), headers: codeHeaders ? Object.keys(codeHeaders).length : 0, sources }, null, 1);
   }
+
+  /* ---------- making room for the docked panel ---------- */
+
+  // A page cannot be given a smaller window, so while docked everything that tells it the window's width is corrected
+  // by the panel's width: the box that dialogs and menus are placed in, width rules and vw units in its styles, and the
+  // widths its scripts read. All of it is undone on undock. Only this page's layout is touched.
+  const page = (() => {
+    const root = document.documentElement;
+    const nativeMatch = window.matchMedia.bind(window);
+    const innerDesc = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    const realWidth = () => innerDesc && innerDesc.get ? innerDesc.get.call(window) : window.innerWidth;
+    let room = 0;                     // pixels taken by the panel
+    let sheet = null;                 // our own page rules
+    let contained = false;            // dialogs are placed inside the page area
+    let mediaChanged = false;         // the page's own width rules were corrected
+    let lastPath = '';
+    const undo = new Map();           // style or media object -> { key, from, to }
+    const counts = { sheets: 0, unreadable: 0 };
+
+    // "(min-width: 768px)" is true when the window is that much plus the panel.
+    const shiftMedia = (text) => text.replace(/\(([^()]*\bwidth\b[^()]*)\)/gi, (all, inner) => /device-|container/i.test(inner) ? all
+      : '(' + inner.replace(/(-?\d*\.?\d+)(px|r?em)\b/gi, (len) => 'calc(' + len + ' + ' + room + 'px)') + ')');
+    const shiftUnits = (text) => text.replace(/(^|[^\w.-])(-?\d*\.?\d+)([dsl]?vw)\b/gi, (all, pre, n, unit) =>
+      pre + 'calc(' + n + unit + ' - ' + +(n * room / 100).toFixed(3) + 'px)');
+
+    function change(obj, key, to) {
+      const from = obj[key];
+      if (to === from) return;
+      obj[key] = to;
+      undo.set(obj, { key, from, to: obj[key] });
+    }
+    function fixMedia(media) {
+      if (!media || undo.has(media) || !/width/i.test(media.mediaText)) return;
+      change(media, 'mediaText', shiftMedia(media.mediaText));
+      if (undo.has(media)) mediaChanged = true;
+    }
+    function fixRules(rules) {
+      for (const r of rules) {
+        if (r.media) fixMedia(r.media);
+        if (r.style && !undo.has(r.style)) { const css = r.style.cssText; if (/\dvw|\d[dsl]vw/i.test(css)) change(r.style, 'cssText', shiftUnits(css)); }
+        if (r.styleSheet) fixSheet(r.styleSheet);
+        if (r.cssRules && r.cssRules.length) fixRules(r.cssRules);
+      }
+    }
+    let seen = new Map();             // sheet -> number of rules when last corrected
+    function fixSheet(s) {
+      let rules;
+      try { rules = s.cssRules; } catch (e) { if (!seen.has(s)) { seen.set(s, -1); counts.unreadable++; } return; }   // from another server: Chrome keeps it closed
+      if (seen.get(s) === rules.length) return;
+      if (!seen.has(s)) counts.sheets++;
+      seen.set(s, rules.length);
+      try { fixMedia(s.media); fixRules(rules); } catch (e) { /* leave the rest of this sheet as it is */ }
+    }
+    function fixSheets() {
+      const had = mediaChanged;
+      for (const s of document.styleSheets) fixSheet(s);
+      for (const s of document.adoptedStyleSheets) if (s !== sheet) fixSheet(s);
+      if (had !== mediaChanged) { tellWatchers(); return true; }
+      return false;
+    }
+    function restoreSheets() {
+      for (const [obj, u] of undo) if (obj[u.key] === u.to) obj[u.key] = u.from;
+      undo.clear(); seen = new Map(); mediaChanged = false; counts.sheets = counts.unreadable = 0;
+    }
+
+    // Scripts asking matchMedia about the width get the same answer as the styles do. Other questions go straight to Chrome.
+    const watchers = new Set();
+    const tellWatchers = () => { for (const w of [...watchers]) w(); };
+    window.matchMedia = function matchMedia(query) {
+      const real = nativeMatch(query);
+      if (!/width/i.test(real.media)) return real;
+      let shifted = null, shiftedBy = 0;
+      const matches = () => {
+        if (!room || !mediaChanged) return real.matches;
+        if (shiftedBy !== room) { shifted = nativeMatch(shiftMedia(real.media)); shiftedBy = room; shifted.addEventListener('change', check); }
+        return shifted.matches;
+      };
+      const list = new EventTarget(), heard = new Set(), base = EventTarget.prototype;
+      let last = matches(), onchange = null;
+      function check() {
+        const now = matches();
+        if (now === last) return;
+        last = now;
+        const e = new MediaQueryListEvent('change', { matches: now, media: real.media });
+        list.dispatchEvent(e);
+        if (typeof onchange === 'function') onchange.call(list, e);
+      }
+      const keep = () => { if (heard.size || onchange) { if (!watchers.has(check)) { last = matches(); watchers.add(check); real.addEventListener('change', check); } } else { watchers.delete(check); real.removeEventListener('change', check); } };
+      const add = (type, fn, opt) => { base.addEventListener.call(list, type, fn, opt); if (type === 'change' && fn) { heard.add(fn); keep(); } };
+      const remove = (type, fn, opt) => { base.removeEventListener.call(list, type, fn, opt); if (type === 'change') { heard.delete(fn); keep(); } };
+      Object.setPrototypeOf(list, MediaQueryList.prototype);
+      Object.defineProperties(list, {
+        matches: { get: matches }, media: { value: real.media },
+        onchange: { get: () => onchange, set: (f) => { onchange = f; keep(); } },
+        addEventListener: { value: add }, removeEventListener: { value: remove },
+        addListener: { value: (f) => add('change', f) }, removeListener: { value: (f) => remove('change', f) },
+      });
+      return list;
+    };
+
+    // The widths scripts read. They change together: code that locks scrolling compares them with each other.
+    function narrow(obj, key) {
+      const own = Object.getOwnPropertyDescriptor(obj, key);
+      let desc = own, proto = obj;
+      while (!desc && (proto = Object.getPrototypeOf(proto))) desc = Object.getOwnPropertyDescriptor(proto, key);
+      if (!desc || !desc.get) return () => {};
+      Object.defineProperty(obj, key, { configurable: true, enumerable: true, get: () => desc.get.call(obj) - room, set: own && own.set });
+      return () => { if (own) Object.defineProperty(obj, key, own); else delete obj[key]; };
+    }
+    let widen = [];
+
+    // A transform on the body makes it the box for fixed elements. That only works while the page itself does not scroll
+    // (the app scrolls inside its own columns); on a scrolling page they would scroll away, so there it stays off.
+    function contain() {
+      const rules = (inside) => 'html{margin-right:' + room + 'px!important' + (inside ? ';overflow:hidden!important' : '') + '}'
+        + (inside ? 'body{transform:translate(0)!important;min-height:100vh!important}' : '')
+        + 'dialog:modal{right:' + room + 'px!important}';
+      sheet.replaceSync(rules(false));
+      const flow = [root, document.body].map((e) => getComputedStyle(e).overflowY).find((v) => v !== 'visible');   // what the window itself does
+      contained = root.scrollHeight <= window.innerHeight + 1 || (/hidden|clip/.test(flow || '') && !window.scrollY);
+      if (contained) sheet.replaceSync(rules(true));
+      lastPath = location.pathname;
+    }
+    const announce = () => {
+      window.dispatchEvent(new Event('resize'));
+      if (window.visualViewport) window.visualViewport.dispatchEvent(new Event('resize'));
+    };
+
+    function reserve(px) {
+      if (px === room) return;
+      if (room) {
+        restoreSheets();
+        widen.forEach((f) => f()); widen = [];
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+        contained = false;
+      }
+      room = px;
+      if (px) {
+        sheet = new CSSStyleSheet();
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        fixSheets();
+        widen = [narrow(window, 'innerWidth'), narrow(root, 'clientWidth')];
+        if (window.visualViewport) widen.push(narrow(window.visualViewport, 'width'));
+        contain();
+      }
+      tellWatchers();
+      announce();
+    }
+    // While docked: styles that load later, and pages that scroll.
+    function keepUp() {
+      if (!room) return;
+      if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      if (fixSheets()) announce();
+      if (lastPath !== location.pathname || (contained && document.body.offsetHeight > window.innerHeight + 1)) contain();
+    }
+    document.addEventListener('load', (e) => { if (room && e.target && /^(LINK|STYLE)$/.test(e.target.tagName)) keepUp(); }, true);
+    window.addEventListener('resize', (e) => { if (room && e.isTrusted) contain(); });
+
+    return { realWidth, reserve, keepUp, report: () => ({ room, contained, corrected: undo.size, ...counts }) };
+  })();
 
   /* ---------- the panel ---------- */
 
@@ -443,7 +603,7 @@
 .tab{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;background:var(--bg);color:var(--fg);border:1px solid var(--mut);border-right:0;border-left:4px solid var(--acc);border-radius:10px 0 0 10px;padding:18px 8px;cursor:pointer;font-size:14px;font-weight:600;writing-mode:vertical-rl;letter-spacing:.05em;display:flex;align-items:center;gap:8px;box-shadow:-3px 3px 14px rgba(0,0,0,.22)}
 .tab:hover{background:var(--hov)}
 .open .tab{right:min(760px,calc(100vw - 40px));z-index:2147483002;box-shadow:-3px 3px 10px rgba(0,0,0,.18)}
-.open.dock .tab{right:${DOCK_W}px}
+.open.dock .tab{display:none}
 .loc{background:#1f6feb;color:#fff;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 5px;margin-left:8px;vertical-align:middle}
 .tab .loc{margin:0;padding:5px 1px}
 .badge{writing-mode:horizontal-tb;background:#d43c33;color:#fff;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11px;font-weight:600;padding:0 5px}
@@ -536,13 +696,8 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
   }
 
   // Docked: the panel sits beside the app instead of over it, and stays open while you jump between threads.
-  const docked = () => state.dock && state.open && window.innerWidth >= 900;
-  let marginSet = false;
-  function applyDock() {
-    const on = docked();
-    if (on) { document.documentElement.style.marginRight = DOCK_W + 'px'; marginSet = true; }
-    else if (marginSet) { document.documentElement.style.marginRight = ''; marginSet = false; }
-  }
+  const docked = () => state.dock && state.open && page.realWidth() >= 900;
+  const applyDock = () => page.reserve(docked() ? DOCK_W : 0);
 
   function mount() {
     if (ui) { if (!ui.host.isConnected) document.documentElement.append(ui.host); return; }
@@ -694,7 +849,7 @@ textarea{margin:0 14px 10px;height:120px;font:11px ui-monospace,monospace;color:
       if (state.open ? age > 60000 : age > 180000) refresh(false);      // closed: only keeps the red count on the tab current
       else if (state.open) render();                                    // keeps "5m" style times fresh
     }, 30000);
-    setInterval(() => { if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
+    setInterval(() => { page.keepUp(); if (state.open && lastLoc !== location.href) render(); }, 1000);          // follow the page you are on
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false); });
     window.addEventListener('resize', () => { if (state.dock && state.open) render(); });
     window.addEventListener('pagehide', save);
